@@ -16,9 +16,8 @@ import {
 } from './services/bookMutations'
 import type { QuizDropTarget } from './components/blocks/QuizBlock/quizAttachmentDnd'
 import { loadBook, migrateLegacyQuizImages, saveBook } from './services/bookStorageService'
-import { createBlockByType } from './components/blocks/registry'
+import { createBlockByType, createInteractiveResponseBlockByType } from './components/blocks/registry'
 import type { QuizAttachmentTarget } from './components/blocks/types'
-import { PIANO_BLOCK_TYPE, normalizePianoSettings } from './components/blocks/PianoBlock'
 
 function App() {
   const [book, setBook] = useState<Book>(() => migrateLegacyQuizImages(loadBook() ?? createInitialBook()))
@@ -79,17 +78,9 @@ function App() {
   }
 
   function handleCreateQuizAttachment(type: string, target: QuizAttachmentTarget): BookBlock | null {
-    const created = createBlockByType(type)
-    const nextBlock = target.kind === 'response' && created.type === PIANO_BLOCK_TYPE
-      ? {
-          ...created,
-          settings: normalizePianoSettings({
-            ...(created.settings as object),
-            learnerRole: 'response',
-            interactionMode: 'select-notes',
-          }),
-        }
-      : created
+    const nextBlock = target.kind === 'response'
+      ? createInteractiveResponseBlockByType(type)
+      : createBlockByType(type)
     setBook((current) => attachBlockToQuizSlot(insertBlock(current, nextBlock), nextBlock.id, target))
     return nextBlock
   }

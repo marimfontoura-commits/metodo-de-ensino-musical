@@ -45,15 +45,21 @@ import {
   isPianoInteractiveResponseValid,
   PianoBlockView,
   createPianoBlock,
+  normalizePianoSettings,
 } from './PianoBlock'
 import {
   STAFF_BLOCK_TYPE,
   StaffBlockEdit,
+  StaffBlockInteractiveResponse,
   StaffBlockProperties,
   StaffBlockQuizAttachment,
   StaffBlockQuizAttachmentEdit,
   StaffBlockView,
   createStaffBlock,
+  getStaffExpectedAnswerState,
+  getStaffInteractiveResourceReadiness,
+  isStaffInteractiveResponseValid,
+  normalizeStaffSettings,
 } from './StaffBlock'
 
 function castEdit<T extends BookBlock>(
@@ -205,6 +211,14 @@ export const BLOCK_REGISTRY: BlockDefinition[] = [
     QuizAttachmentEditComponent: castEdit(PianoBlockQuizAttachmentEdit),
     InteractiveResponseComponent: PianoBlockInteractiveResponse,
     isInteractiveResponseValid: isPianoInteractiveResponseValid,
+    prepareForInteractiveResponse: (block) => ({
+      ...block,
+      settings: normalizePianoSettings({
+        ...(block.settings as object),
+        learnerRole: 'response',
+        interactionMode: 'select-notes',
+      }),
+    }),
     interactiveMusicResource: {
       getReadiness: getPianoInteractiveResourceReadiness,
       getExpectedAnswerState: getPianoExpectedAnswerState,
@@ -224,12 +238,27 @@ export const BLOCK_REGISTRY: BlockDefinition[] = [
       embedMode: 'static',
       canAttachToQuiz: true,
       canAttachToQuestion: true,
-      canBeInteractiveResponse: false,
+      canBeInteractiveResponse: true,
       supportsPlayback: false,
       isLeafContentOnly: true,
     },
     QuizAttachmentComponent: castQuizAttachment(StaffBlockQuizAttachment),
     QuizAttachmentEditComponent: castEdit(StaffBlockQuizAttachmentEdit),
+    InteractiveResponseComponent: StaffBlockInteractiveResponse,
+    isInteractiveResponseValid: isStaffInteractiveResponseValid,
+    prepareForInteractiveResponse: (block) => ({
+      ...block,
+      settings: normalizeStaffSettings({
+        ...(block.settings as object),
+        learnerInteraction: 'interactive-response',
+        interactionMode: 'mark-beats',
+      }),
+    }),
+    interactiveMusicResource: {
+      getReadiness: getStaffInteractiveResourceReadiness,
+      getExpectedAnswerState: getStaffExpectedAnswerState,
+      supportsPlayback: false,
+    },
     quizAttachmentEditorSize: 'wide',
     InlineEditComponent: castEdit(StaffBlockEdit),
     PropertiesComponent: castEdit(StaffBlockProperties),
@@ -279,6 +308,12 @@ interface BlockEditRendererProps {
   onCreateQuizAttachment?: BlockEditComponentProps['onCreateQuizAttachment']
   onUpdateQuizAttachment?: BlockEditComponentProps['onUpdateQuizAttachment']
   onMoveQuizAttachmentToRoot?: BlockEditComponentProps['onMoveQuizAttachmentToRoot']
+}
+
+export function createInteractiveResponseBlockByType(type: BlockType): BookBlock {
+  const definition = getBlockDefinition(type)
+  const block = createBlockByType(type)
+  return definition?.prepareForInteractiveResponse?.(block) ?? block
 }
 
 export function getQuizAttachableBlockOptions() {

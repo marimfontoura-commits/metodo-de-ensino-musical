@@ -78,6 +78,7 @@ export interface BlockDefinition {
   quizAttachmentEditorSize?: QuizAttachmentEditorSize
   InteractiveResponseComponent?: ComponentType<InteractiveResponseComponentProps>
   isInteractiveResponseValid?: (block: BookBlock) => boolean
+  prepareForInteractiveResponse?: (block: BookBlock) => BookBlock
   interactiveMusicResource?: InteractiveMusicResourceContract
   InlineEditComponent?: ComponentType<BlockEditComponentProps>
   PropertiesComponent?: ComponentType<BlockEditComponentProps>
