@@ -8,7 +8,7 @@ import {
 } from '../components/blocks/QuizBlock'
 import { hasRenderableImage } from '../components/blocks/imageSource'
 import type { ContentWidth } from '../models/layoutOptions'
-import { STAFF_BLOCK_TYPE, normalizeStaffContent } from '../components/blocks/StaffBlock/types'
+import { STAFF_BLOCK_TYPE, normalizeStaffContent, normalizeStaffSettings } from '../components/blocks/StaffBlock/types'
 
 const STORAGE_KEY = 'interactive-book-editor:v1'
 
@@ -31,12 +31,16 @@ export function loadBook(): Book | null {
       }
 
       const content = normalizeStaffContent(block.content)
-      if (JSON.stringify(content) === JSON.stringify(block.content)) {
+      const settings = normalizeStaffSettings(block.settings)
+      if (
+        JSON.stringify(content) === JSON.stringify(block.content) &&
+        JSON.stringify(settings) === JSON.stringify(block.settings)
+      ) {
         return block
       }
 
       changed = true
-      return { ...block, content }
+      return { ...block, content, settings }
     })
 
     return changed ? { ...book, blocks } : book
