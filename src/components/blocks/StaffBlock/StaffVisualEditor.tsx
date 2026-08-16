@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, MouseEvent, PointerEvent } from 'react'
 import { createId } from '../../../services/idService'
 import { duplicateStaffEvent } from './mutations'
+import { clampTempoBpm } from './playback'
 import { getStaffEventsDurationUnits, getStaffMeasureRhythmStatus } from './rhythm'
 import { calculateStaffLayout, STAFF_LAYOUT, type StaffMeasureLayout, type StaffRenderedLayout } from './staffLayout'
 import {
@@ -10,6 +11,7 @@ import {
   STAFF_DURATION_LABELS,
   STAFF_STEP_LABELS,
   normalizeStaffContent,
+  normalizeStaffSettings,
   type StaffAccidental,
   type StaffBlockData,
   type StaffDuration,
@@ -51,13 +53,21 @@ interface StaffPointerDrag extends StaffDragState {
   started: boolean
 }
 
-const NOTE_TOOLS: Array<{ tool: StaffDuration; label: string }> = [
-  { tool: 'whole', label: 'Semibreve' },
-  { tool: 'half', label: 'Mínima' },
-  { tool: 'quarter', label: 'Semínima' },
-  { tool: 'eighth', label: 'Colcheia' },
-  { tool: 'sixteenth', label: 'Semicolcheia' },
+const NOTE_TOOLS: Array<{ tool: StaffDuration; label: string; key: string }> = [
+  { tool: 'whole', label: 'Semibreve', key: '5' },
+  { tool: 'half', label: 'Mínima', key: '4' },
+  { tool: 'quarter', label: 'Semínima', key: '3' },
+  { tool: 'eighth', label: 'Colcheia', key: '2' },
+  { tool: 'sixteenth', label: 'Semicolcheia', key: '1' },
 ]
+
+const DURATION_KEYS: Record<string, StaffDuration> = {
+  '1': 'sixteenth',
+  '2': 'eighth',
+  '3': 'quarter',
+  '4': 'half',
+  '5': 'whole',
+}
 
 function StaffDurationIcon({ duration }: { duration: StaffDuration }) {
   const hollow = duration === 'whole' || duration === 'half'
@@ -119,15 +129,23 @@ function restSymbol(duration: StaffDuration): string {
   return '𝄽'
 }
 
+function shiftPitch(step: StaffStep, octave: number, delta: number): { step: StaffStep; octave: number } {
+  const steps: StaffStep[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
+  const diatonic = Math.max(0, Math.min(21, (octave - 3) * 7 + steps.indexOf(step) + delta))
+  return { step: steps[diatonic % 7], octave: 3 + Math.floor(diatonic / 7) }
+}
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value))
 }
 
 export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
   const content = useMemo(() => normalizeStaffContent(block.content), [block.content])
+  const settings = useMemo(() => normalizeStaffSettings(block.settings), [block.settings])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const pointerDragRef = useRef<StaffPointerDrag | null>(null)
   const suppressClickRef = useRef(false)
+  const historyRef = useRef<{ past: StaffMeasure[][]; future: StaffMeasure[][] }>({ past: [], future: [] })
   const [renderedLayout, setRenderedLayout] = useState<StaffRenderedLayout | null>(null)
   const [activeTool, setActiveTool] = useState<StaffVisualTool>('select')
   const [lastDuration, setLastDuration] = useState<StaffDuration>('quarter')
@@ -136,6 +154,7 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
   const [ghost, setGhost] = useState<StaffVisualTarget | null>(null)
   const [dragState, setDragState] = useState<StaffDragState | null>(null)
   const [moveFeedback, setMoveFeedback] = useState('')
+  const [cursorPosition, setCursorPosition] = useState<{ measureIndex: number; x: number } | null>(null)
   const fallbackLayout = useMemo(() => calculateStaffLayout(content, 720), [content])
   const layout = renderedLayout ?? { ...fallbackLayout, events: [] }
   const selectedEventLocation = (() => {
@@ -147,7 +166,31 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
   })()
 
   function updateMeasures(measures: StaffMeasure[]) {
+    historyRef.current.past.push(content.measures.map((m) => ({ ...m, events: [...m.events] })))
+    historyRef.current.future = []
     onChange({ ...block, content: { ...content, measures } })
+  }
+
+  function undo() {
+    const past = historyRef.current.past
+    if (past.length === 0) return
+    historyRef.current.future.push(content.measures.map((m) => ({ ...m, events: [...m.events] })))
+    const previous = past.pop()!
+    onChange({ ...block, content: { ...content, measures: previous } })
+    setSelectedEventId('')
+    setPopoverEventId('')
+    setMoveFeedback('Ação desfeita.')
+  }
+
+  function redo() {
+    const future = historyRef.current.future
+    if (future.length === 0) return
+    historyRef.current.past.push(content.measures.map((m) => ({ ...m, events: [...m.events] })))
+    const next = future.pop()!
+    onChange({ ...block, content: { ...content, measures: next } })
+    setSelectedEventId('')
+    setPopoverEventId('')
+    setMoveFeedback('Ação refeita.')
   }
 
   function updateEvent(measureId: string, eventId: string, updater: (event: StaffEvent) => StaffEvent) {
@@ -303,7 +346,11 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
 
   function handlePointerMove(event: MouseEvent<HTMLButtonElement>, measureLayout: StaffMeasureLayout) {
     if (!dragState && activeTool === 'select') return
-    setGhost(targetFromPointer(event.clientX, event.clientY, measureLayout))
+    const target = targetFromPointer(event.clientX, event.clientY, measureLayout)
+    setGhost(target)
+    if (target && !dragState) {
+      setCursorPosition({ measureIndex: target.measureIndex, x: target.x })
+    }
   }
 
   function handleMeasureClick(event: MouseEvent<HTMLButtonElement>, measureLayout: StaffMeasureLayout) {
@@ -392,6 +439,7 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
     if (STAFF_DURATIONS.includes(tool as StaffDuration)) setLastDuration(tool as StaffDuration)
     setPopoverEventId('')
     setGhost(null)
+    if (tool === 'select') setCursorPosition(null)
   }
 
   function chooseDuration(duration: StaffDuration) {
@@ -405,11 +453,13 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
 
   function chooseAccidental(tool: 'sharp' | 'flat' | 'natural') {
     if (selectedEventLocation?.event.type === 'note' && activeTool === 'select') {
-      updateEvent(selectedEventLocation.measure.id, selectedEventLocation.event.id, (event) => ({
+      const note = selectedEventLocation.event as StaffNoteEvent
+      const next: StaffAccidental = note.accidental === tool ? 'none' : tool
+      updateEvent(selectedEventLocation.measure.id, note.id, (event) => ({
         ...(event as StaffNoteEvent),
-        accidental: tool,
+        accidental: next,
       }))
-      setMoveFeedback(`${STAFF_ACCIDENTAL_LABELS[tool]} aplicado.`)
+      setMoveFeedback(next === 'none' ? 'Acidente removido.' : `${STAFF_ACCIDENTAL_LABELS[tool]} aplicado.`)
       return
     }
     chooseTool(tool)
@@ -417,18 +467,74 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && selectedEventLocation) {
-        setSelectedEventId('')
-        setPopoverEventId('')
-        setMoveFeedback('')
+      const inputTarget = event.target as HTMLElement | null
+      const inInput = inputTarget?.matches('input, textarea, select, [contenteditable="true"]')
+
+      // Undo/Redo — ativo mesmo dentro de inputs
+      if ((event.ctrlKey || event.metaKey) && event.key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        undo()
         return
       }
-      if ((event.key !== 'Delete' && event.key !== 'Backspace') || !selectedEventLocation) return
-      const target = event.target as HTMLElement | null
-      if (target?.matches('input, textarea, select, [contenteditable="true"]')) return
-      event.preventDefault()
-      removeEvent(selectedEventLocation.measure.id, selectedEventLocation.event.id)
-      setMoveFeedback('Evento excluído.')
+      if ((event.ctrlKey || event.metaKey) && (event.key === 'y' || (event.key === 'z' && event.shiftKey))) {
+        event.preventDefault()
+        redo()
+        return
+      }
+
+      if (inInput) return
+
+      // Escape: fecha o popover primeiro; se já fechado, deseleciona
+      if (event.key === 'Escape') {
+        if (popoverEventId) {
+          setPopoverEventId('')
+          return
+        }
+        if (selectedEventLocation) {
+          setSelectedEventId('')
+          setMoveFeedback('')
+          return
+        }
+      }
+
+      // Delete/Backspace: remover evento selecionado
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedEventLocation) {
+        event.preventDefault()
+        removeEvent(selectedEventLocation.measure.id, selectedEventLocation.event.id)
+        setMoveFeedback('Evento excluído.')
+        return
+      }
+
+      // Atalhos numéricos de duração (1–5)
+      if (DURATION_KEYS[event.key]) {
+        event.preventDefault()
+        chooseDuration(DURATION_KEYS[event.key])
+        return
+      }
+
+      // Navegação entre eventos com ← →
+      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && activeTool === 'select' && selectedEventId) {
+        const allEvents = content.measures.flatMap((m) => m.events)
+        const currentIndex = allEvents.findIndex((e) => e.id === selectedEventId)
+        if (currentIndex < 0) return
+        event.preventDefault()
+        const nextIndex = event.key === 'ArrowLeft' ? currentIndex - 1 : currentIndex + 1
+        if (nextIndex >= 0 && nextIndex < allEvents.length) {
+          setSelectedEventId(allEvents[nextIndex].id)
+          setPopoverEventId('')
+        }
+        return
+      }
+
+      // ↑/↓ para alterar pitch da nota selecionada
+      if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && activeTool === 'select' && selectedEventLocation?.event.type === 'note') {
+        event.preventDefault()
+        const note = selectedEventLocation.event as StaffNoteEvent
+        const { step, octave } = shiftPitch(note.step, note.octave, event.key === 'ArrowUp' ? 1 : -1)
+        updateEvent(selectedEventLocation.measure.id, note.id, (e) => ({ ...(e as StaffNoteEvent), step, octave }))
+        setMoveFeedback(`Pitch: ${step}${octave}.`)
+        return
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -441,17 +547,24 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
     : []
 
   return (
-    <section className="staff-visual-editor" aria-label="Edição visual da pauta">
+    <section className="staff-visual-editor" aria-label="Edição visual da pauta" onClick={() => setPopoverEventId('')}>
       <div className="staff-visual-toolbar" role="toolbar" aria-label="Ferramentas da pauta">
         <div className="staff-tool-group is-mode">
           <span className="staff-tool-group-label">Modo</span>
           <button type="button" aria-pressed={activeTool === 'select'} className={activeTool === 'select' ? 'is-active' : ''} onClick={() => chooseTool('select')} title="Selecionar e mover notas">Selecionar</button>
         </div>
         <div className="staff-tool-group">
+          <span className="staff-tool-group-label">Histórico</span>
+          <div className="staff-tool-row">
+            <button type="button" className="staff-history-tool" onClick={undo} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↩</button>
+            <button type="button" className="staff-history-tool" onClick={redo} title="Refazer (Ctrl+Y)" aria-label="Refazer">↪</button>
+          </div>
+        </div>
+        <div className="staff-tool-group">
           <span className="staff-tool-group-label">Notas</span>
           <div className="staff-tool-row">
-            {NOTE_TOOLS.map(({ tool, label }) => (
-              <button key={tool} type="button" aria-label={label} title={label} aria-pressed={activeTool === tool} className={`staff-music-tool${activeTool === tool ? ' is-active' : ''}`} onClick={() => chooseDuration(tool)}>
+            {NOTE_TOOLS.map(({ tool, label, key }) => (
+              <button key={tool} type="button" aria-label={label} title={`${label} (${key})`} aria-pressed={activeTool === tool} className={`staff-music-tool${activeTool === tool ? ' is-active' : ''}`} onClick={() => chooseDuration(tool)}>
                 <StaffDurationIcon duration={tool} />
               </button>
             ))}
@@ -473,14 +586,25 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
 
       <p className="staff-tool-hint">
         {selectedEventLocation && activeTool === 'select'
-          ? `${selectedEventLocation.event.type === 'note' ? 'Nota' : 'Pausa'} selecionada. Use a barra para alterar a duração${selectedEventLocation.event.type === 'note' ? ' ou o acidente' : ''}, arraste para mover ou pressione Delete para excluir. Pressione Esc para concluir.`
+          ? `${selectedEventLocation.event.type === 'note' ? 'Nota' : 'Pausa'} selecionada. ←/→ navega entre eventos${selectedEventLocation.event.type === 'note' ? ', ↑/↓ altera o pitch' : ''}. Teclas 1–5 mudam a duração. Delete exclui. Esc para sair.`
           : activeTool === 'select'
-            ? 'Clique em uma nota para selecionar. Arraste para reposicionar.'
-            : 'Passe o mouse sobre a pauta para prever a posição e clique para inserir.'}
+            ? 'Clique em uma nota para selecionar. Arraste para reposicionar. Teclas 1–5 selecionam a duração. Ctrl+Z desfaz.'
+            : 'Passe o mouse sobre a pauta para prever a posição e clique para inserir. Teclas 1–5 mudam a duração.'}
       </p>
       <p className="staff-move-feedback" role="status" aria-live="polite">{moveFeedback}</p>
       <div ref={canvasRef} className="staff-visual-canvas" onMouseLeave={() => { if (!dragState) setGhost(null) }}>
-        <StaffBlockPresentation block={{ ...block, content }} onLayout={setRenderedLayout} />
+        <StaffBlockPresentation
+          block={{ ...block, content, settings }}
+          playbackAudience="teacher"
+          onLayout={setRenderedLayout}
+          onChangeTempoBpm={(nextTempoBpm) => onChange({
+            ...block,
+            settings: {
+              ...settings,
+              tempoBpm: clampTempoBpm(nextTempoBpm),
+            },
+          })}
+        />
         <div className="staff-authoring-overlay" style={{ height: layout.height }}>
           {layout.measures.map((measureLayout) => (
             <button
@@ -529,7 +653,9 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
                     event.stopPropagation()
                     if (suppressClickRef.current) return
                     setSelectedEventId(staffEvent.id)
-                    setPopoverEventId(selected && popoverOpen ? '' : staffEvent.id)
+                    // Primeiro clique: apenas seleciona (sem popover)
+                    // Segundo clique na nota já selecionada: abre/fecha o popover
+                    setPopoverEventId(selected ? (popoverOpen ? '' : staffEvent.id) : '')
                   }}
                 />
                 <button
@@ -576,6 +702,17 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
               )}
             </div>
           ) : null}
+
+          {cursorPosition && activeTool !== 'select' && (() => {
+            const ml = layout.measures[cursorPosition.measureIndex]
+            return ml ? (
+              <div
+                className="staff-insertion-cursor"
+                style={{ left: cursorPosition.x, top: ml.y + 10, height: 120 }}
+                aria-hidden="true"
+              />
+            ) : null
+          })()}
         </div>
       </div>
     </section>

@@ -60,6 +60,8 @@ export interface StaffBlockSettings {
   showMarkerCounter?: boolean
   requiredMarkerCount?: number
   markerCountRule?: StaffMarkerCountRule
+  playbackEnabledForLearner?: boolean
+  tempoBpm?: number
 }
 
 export interface NormalizedStaffBlockSettings {
@@ -69,6 +71,8 @@ export interface NormalizedStaffBlockSettings {
   showMarkerCounter: boolean
   requiredMarkerCount?: number
   markerCountRule: StaffMarkerCountRule
+  playbackEnabledForLearner: boolean
+  tempoBpm: number
 }
 
 export interface StaffBlockData extends BookBlock {
@@ -136,6 +140,8 @@ export const DEFAULT_STAFF_SETTINGS: NormalizedStaffBlockSettings = {
   expectedBeatMarkers: [],
   showMarkerCounter: true,
   markerCountRule: 'exact',
+  playbackEnabledForLearner: false,
+  tempoBpm: 90,
 }
 
 export function getStaffBeatMarkerKey(marker: StaffBeatMarker): string {
@@ -163,6 +169,7 @@ export function normalizeStaffSettings(value: unknown): NormalizedStaffBlockSett
   const raw = (value ?? {}) as StaffBlockSettings
   const enabled = raw.learnerInteraction === 'interactive-response' && raw.interactionMode === 'mark-beats'
   const required = Number(raw.requiredMarkerCount)
+  const tempoBpm = Number(raw.tempoBpm)
 
   return {
     learnerInteraction: enabled ? 'interactive-response' : 'disabled',
@@ -171,6 +178,8 @@ export function normalizeStaffSettings(value: unknown): NormalizedStaffBlockSett
     showMarkerCounter: typeof raw.showMarkerCounter === 'boolean' ? raw.showMarkerCounter : true,
     requiredMarkerCount: Number.isInteger(required) && required > 0 ? required : undefined,
     markerCountRule: raw.markerCountRule === 'minimum' ? 'minimum' : 'exact',
+    playbackEnabledForLearner: raw.playbackEnabledForLearner === true,
+    tempoBpm: Number.isFinite(tempoBpm) ? Math.max(30, Math.min(240, Math.round(tempoBpm))) : 90,
   }
 }
 

@@ -6,5 +6,5 @@ interface StaffBlockViewProps {
 }
 
 export function StaffBlockView({ block }: StaffBlockViewProps) {
-  return <StaffBlockPresentation block={block} />
+  return <StaffBlockPresentation block={block} playbackAudience="learner" />
 }

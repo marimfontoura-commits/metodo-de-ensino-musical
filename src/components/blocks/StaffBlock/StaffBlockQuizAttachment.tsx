@@ -6,5 +6,5 @@ interface StaffBlockQuizAttachmentProps {
 }
 
 export function StaffBlockQuizAttachment({ block }: StaffBlockQuizAttachmentProps) {
-  return <StaffBlockPresentation block={block} />
+  return <StaffBlockPresentation block={block} playbackAudience="learner" />
 }

@@ -58,6 +58,31 @@ export function StaffBlockProperties({ block, onChange }: StaffBlockPropertiesPr
             <option value={4}>4/4</option>
           </select>
           <p className="field-help">A fórmula é aplicada a toda a Pauta.</p>
+
+          <label className="field-label" htmlFor={`staff-tempo-${block.id}`}>Tempo</label>
+          <div className="staff-tempo-field">
+            <input
+              id={`staff-tempo-${block.id}`}
+              className="text-input"
+              type="number"
+              min={30}
+              max={240}
+              value={settings.tempoBpm}
+              onChange={(event) => updateSettings({ tempoBpm: Number(event.target.value) })}
+            />
+            <span className="staff-tempo-suffix">BPM</span>
+          </div>
+          <p className="field-help">A semínima é usada como unidade de tempo da reprodução.</p>
+
+          <label className="field-label" htmlFor={`staff-learner-playback-${block.id}`}>
+            <input
+              id={`staff-learner-playback-${block.id}`}
+              type="checkbox"
+              checked={settings.playbackEnabledForLearner}
+              onChange={(event) => updateSettings({ playbackEnabledForLearner: event.target.checked })}
+            />{' '}
+            Permitir que a aluna ouça a pauta no modo Visualizar
+          </label>
         </div>
       </details>
 

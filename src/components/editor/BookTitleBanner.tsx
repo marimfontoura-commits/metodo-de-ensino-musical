@@ -1,3 +1,4 @@
+import { useRef, useEffect } from 'react'
 import '../../styles/editor.css'
 
 interface BookTitleBannerProps {
@@ -13,9 +14,21 @@ export function BookTitleBanner({
   onChangeTitle,
   onFocusTitle,
 }: BookTitleBannerProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
+
+  // Sincroniza o conteúdo do DOM apenas quando o modo editable é ativado,
+  // evitando que o React reescreva o innerHTML a cada tecla (o que resetaria o cursor).
+  useEffect(() => {
+    if (editable && titleRef.current) {
+      titleRef.current.textContent = title
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable])
+
   return (
     <header className="book-title-banner">
       <h1
+        ref={titleRef}
         className="book-title"
         contentEditable={editable}
         suppressContentEditableWarning={editable}
@@ -39,7 +52,7 @@ export function BookTitleBanner({
           }
         }}
       >
-        {title}
+        {!editable ? title : undefined}
       </h1>
     </header>
   )

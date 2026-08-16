@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { generatePianoKeyboard } from '../../../music/piano'
 import { normalizePianoContent, type PianoBlockData } from './types'
 import { PianoKeyboard } from './PianoKeyboard'
+import { useMusicAudio } from '../music/useMusicAudio'
 import '../../../styles/blocks.css'
 
 interface PianoBlockEditProps {
@@ -16,8 +17,10 @@ export function PianoBlockEdit({ block, onChange }: PianoBlockEditProps) {
     [content.firstNote, content.octaveCount],
   )
   const highlighted = useMemo(() => new Set(content.highlightedNoteIds), [content.highlightedNoteIds])
+  const { playNote } = useMusicAudio(true)
 
   function toggleHighlightedNote(noteId: string) {
+    playNote(noteId)
     const next = new Set(content.highlightedNoteIds)
     if (next.has(noteId)) {
       next.delete(noteId)

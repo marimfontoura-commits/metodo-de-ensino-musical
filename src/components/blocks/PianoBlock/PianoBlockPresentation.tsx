@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { generatePianoKeyboard } from '../../../music/piano'
+import { useMusicAudio } from '../music/useMusicAudio'
 import {
   normalizePianoContent,
   normalizePianoSettings,
@@ -81,10 +82,12 @@ export function PianoBlockPresentation({
   }, [interactiveResponse, onControllerReady, onStatusChange, responseController, responseStatus])
 
   const isStatic = !isReaderMode || settings.interactionMode === 'static' || locked
+  const { playNote } = useMusicAudio(!isStatic)
   const learnerSelections = new Set(answer.selectedNoteIds)
   const exploredNotes = exploredNoteId ? new Set([exploredNoteId]) : new Set<string>()
 
   function handleExplore(noteId: string) {
+    playNote(noteId)
     setExploredNoteId(noteId)
     if (exploreTimerRef.current !== null) {
       window.clearTimeout(exploreTimerRef.current)
@@ -93,6 +96,7 @@ export function PianoBlockPresentation({
   }
 
   function handleSelectNote(noteId: string) {
+    playNote(noteId)
     setAnswer((current) => {
       if (current.selectedNoteIds.includes(noteId)) {
         return { selectedNoteIds: current.selectedNoteIds.filter((item) => item !== noteId) }
