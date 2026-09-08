@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { StaffBlockContent } from './types'
 import type { StaffRenderedLayout } from './staffLayout'
 
@@ -6,9 +6,11 @@ interface StaffNotationRendererProps {
   content: StaffBlockContent
   description: string
   onLayout?: (layout: StaffRenderedLayout) => void
+  authoringOverlay?: ReactNode
+  authoringSurfaceRef?: Ref<HTMLDivElement>
 }
 
-export function StaffNotationRenderer({ content, description, onLayout }: StaffNotationRendererProps) {
+export function StaffNotationRenderer({ content, description, onLayout, authoringOverlay, authoringSurfaceRef }: StaffNotationRendererProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [renderError, setRenderError] = useState(false)
 
@@ -51,7 +53,10 @@ export function StaffNotationRenderer({ content, description, onLayout }: StaffN
 
   return (
     <div className="staff-notation-frame">
-      <div ref={containerRef} className="staff-notation-svg" aria-hidden="true" />
+      <div ref={authoringSurfaceRef} className="staff-notation-surface">
+        <div ref={containerRef} className="staff-notation-svg" aria-hidden="true" />
+        {authoringOverlay}
+      </div>
       {renderError ? (
         <p className="staff-notation-fallback">Não foi possível desenhar a pauta. {description}</p>
       ) : null}

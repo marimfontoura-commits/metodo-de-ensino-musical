@@ -11,8 +11,15 @@ export function PropertiesInspector({ selectedBlock, onChangeBlock }: Properties
   if (!selectedBlock) {
     return (
       <aside className="inspector-panel" aria-label="Painel de propriedades">
-        <h2 className="panel-title">Propriedades</h2>
-        <p className="inspector-empty">Selecione um bloco para editar suas propriedades.</p>
+        <div className="panel-heading">
+          <span className="panel-eyebrow">Configuração</span>
+          <h2 className="panel-title">Propriedades</h2>
+        </div>
+        <div className="inspector-empty">
+          <span className="inspector-empty-icon" aria-hidden="true">◇</span>
+          <strong>Nenhum bloco selecionado</strong>
+          <p>Selecione um bloco no canvas para configurar suas propriedades.</p>
+        </div>
       </aside>
     )
   }
@@ -21,8 +28,11 @@ export function PropertiesInspector({ selectedBlock, onChangeBlock }: Properties
 
   return (
     <aside className="inspector-panel" aria-label="Painel de propriedades">
-      <h2 className="panel-title">Propriedades</h2>
-      <p className="inspector-meta">{getBlockLabel(selectedBlock.type)}</p>
+      <div className="panel-heading inspector-heading">
+        <span className="panel-eyebrow">Configuração</span>
+        <h2 className="panel-title">Propriedades</h2>
+        <p className="inspector-meta">Bloco: {getBlockLabel(selectedBlock.type)}</p>
+      </div>
 
       {hasProperties ? (
         <div className="inspector-content">
@@ -32,7 +42,10 @@ export function PropertiesInspector({ selectedBlock, onChangeBlock }: Properties
           />
         </div>
       ) : (
-        <p className="inspector-empty">Este bloco nao possui propriedades adicionais.</p>
+        <div className="inspector-empty inspector-empty--compact">
+          <strong>Sem configurações adicionais</strong>
+          <p>Edite este conteúdo diretamente no canvas.</p>
+        </div>
       )}
     </aside>
   )

@@ -1,0 +1,203 @@
+.reader-layout {
+  background:
+    radial-gradient(circle at 50% -10%, rgba(223, 243, 239, 0.55), transparent 34rem),
+    var(--color-background);
+}
+
+.reader-top-bar {
+  min-height: 60px;
+  padding-block: var(--space-2);
+  box-shadow: none;
+}
+
+.reader-top-bar .top-bar-eyebrow {
+  color: var(--color-primary);
+}
+
+.reader-stage {
+  overflow-x: hidden;
+  padding: clamp(var(--space-6), 5vw, var(--space-12)) clamp(var(--space-4), 4vw, var(--space-8)) var(--space-12);
+}
+
+.reader-book {
+  width: min(100%, 1120px);
+  margin: 0 auto;
+}
+
+.reader-book > .book-title-banner {
+  width: min(100%, 760px);
+  margin: 0 auto var(--space-12);
+  border-bottom-color: var(--color-border-strong);
+  padding-bottom: var(--space-6);
+  text-align: left;
+}
+
+.reader-book > .book-title-banner .book-title {
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  line-height: 1.08;
+}
+
+.reader-blocks {
+  gap: 0;
+}
+
+.reader-block {
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.reader-block--reading {
+  width: min(100%, 760px);
+  margin-bottom: var(--space-6);
+}
+
+.reader-block--reading:has(.book-heading) {
+  margin-top: var(--space-8);
+  margin-bottom: var(--space-3);
+}
+
+.reader-block--reading:has(.book-text) + .reader-block--reading:has(.book-text) {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.reader-block--image {
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+
+.reader-block--image img {
+  max-width: 100%;
+  height: auto;
+}
+
+.reader-block--activity {
+  width: min(100%, 860px);
+  margin-top: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+
+.reader-block--activity > .quiz-block {
+  border-color: var(--color-border);
+  border-radius: var(--radius-large);
+  padding: clamp(var(--space-4), 3vw, var(--space-8));
+  background: var(--color-surface);
+  box-shadow: var(--shadow-medium);
+}
+
+.reader-block--activity .quiz-question {
+  margin-bottom: var(--space-4);
+  font-size: var(--font-size-heading-2);
+  line-height: 1.35;
+}
+
+.reader-block--activity .quiz-options {
+  gap: var(--space-3);
+}
+
+.reader-block--activity .quiz-actions,
+.reader-block--activity .quiz-interactive-submit {
+  margin-top: var(--space-6);
+}
+
+.reader-block--activity .quiz-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  border-left-width: 4px;
+  border-radius: var(--radius-medium);
+  padding: var(--space-3) var(--space-4);
+  font-weight: var(--font-weight-medium);
+}
+
+.reader-block--activity .quiz-feedback.success::before {
+  content: '✓';
+  font-weight: var(--font-weight-bold);
+}
+
+.reader-block--activity .quiz-feedback.error::before {
+  content: '!';
+  font-weight: var(--font-weight-bold);
+}
+
+.reader-block--music {
+  width: min(100%, 1080px);
+  margin-top: var(--space-8);
+  margin-bottom: var(--space-12);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  padding: clamp(var(--space-3), 2.5vw, var(--space-6));
+  background: var(--color-surface);
+  box-shadow: var(--shadow-low);
+  scrollbar-width: thin;
+}
+
+.reader-empty-state {
+  width: min(100%, 760px);
+  margin: var(--space-12) auto;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-large);
+  padding: var(--space-12) var(--space-6);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.reader-empty-state p {
+  margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 768px) {
+  .reader-stage {
+    padding-inline: var(--space-4);
+  }
+
+  .reader-book > .book-title-banner {
+    margin-bottom: var(--space-8);
+  }
+
+  .reader-block--activity,
+  .reader-block--music {
+    margin-top: var(--space-6);
+    margin-bottom: var(--space-8);
+  }
+
+  .reader-block--activity > .quiz-block {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .reader-top-bar {
+    align-items: center;
+    padding-inline: var(--space-3);
+  }
+
+  .reader-top-bar .top-bar-eyebrow {
+    display: none;
+  }
+
+  .reader-top-bar .project-name {
+    max-width: 44vw;
+    font-size: var(--font-size-body);
+  }
+
+  .reader-stage {
+    padding: var(--space-6) var(--space-3) var(--space-8);
+  }
+
+  .reader-book > .book-title-banner .book-title {
+    font-size: 2rem;
+  }
+
+  .reader-block--music {
+    margin-inline: calc(-1 * var(--space-1));
+    padding: var(--space-2);
+  }
+
+  .reader-block--activity .quiz-actions button,
+  .reader-block--activity .quiz-interactive-submit button {
+    min-height: var(--control-height);
+  }
+}

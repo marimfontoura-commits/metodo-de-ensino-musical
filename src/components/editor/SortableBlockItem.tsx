@@ -9,6 +9,8 @@ import {
   getBlockLabel,
   hasInlineEditing,
 } from '../blocks/registry'
+import { IconButton, Tooltip } from '../ui'
+import { EditorIcon } from './EditorIcon'
 import '../../styles/editor.css'
 
 interface SortableBlockItemProps {
@@ -70,32 +72,36 @@ export function SortableBlockItem({
       className={isSelected ? 'book-block selected' : 'book-block'}
       onClick={() => onSelect()}
       data-dragging={isDragging}
+      tabIndex={0}
+      aria-label={`${getBlockLabel(block.type)}. Bloco editável.`}
     >
       {mode === 'edit' ? (
         <div className="block-toolbar">
           <span className="block-tag">{getBlockLabel(block.type)}</span>
           <div className="block-actions">
-            <button type="button" onClick={onMoveUp} aria-label="Mover para cima">
-              ↑
-            </button>
-            <button type="button" onClick={onMoveDown} aria-label="Mover para baixo">
-              ↓
-            </button>
-            <button type="button" onClick={onDuplicate} aria-label="Duplicar bloco">
-              Duplicar
-            </button>
-            <button type="button" onClick={onDelete} aria-label="Excluir bloco">
-              Excluir
-            </button>
-            <button
-              type="button"
-              className="drag-handle"
-              aria-label="Arrastar para reordenar"
-              {...attributes}
-              {...listeners}
-            >
-              Arrastar
-            </button>
+            <Tooltip content="Mover para cima">
+              <IconButton type="button" onClick={onMoveUp} label="Mover para cima"><EditorIcon name="arrowUp" /></IconButton>
+            </Tooltip>
+            <Tooltip content="Mover para baixo">
+              <IconButton type="button" onClick={onMoveDown} label="Mover para baixo"><EditorIcon name="arrowDown" /></IconButton>
+            </Tooltip>
+            <Tooltip content="Duplicar bloco">
+              <IconButton type="button" onClick={onDuplicate} label="Duplicar bloco"><EditorIcon name="duplicate" /></IconButton>
+            </Tooltip>
+            <Tooltip content="Excluir bloco">
+              <IconButton type="button" className="block-delete-action" onClick={onDelete} label="Excluir bloco"><EditorIcon name="delete" /></IconButton>
+            </Tooltip>
+            <Tooltip content="Arrastar para reordenar">
+              <IconButton
+                type="button"
+                className="drag-handle"
+                label="Arrastar para reordenar"
+                {...attributes}
+                {...listeners}
+              >
+                <EditorIcon name="drag" />
+              </IconButton>
+            </Tooltip>
           </div>
         </div>
       ) : null}

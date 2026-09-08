@@ -592,11 +592,12 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
             : 'Passe o mouse sobre a pauta para prever a posição e clique para inserir. Teclas 1–5 mudam a duração.'}
       </p>
       <p className="staff-move-feedback" role="status" aria-live="polite">{moveFeedback}</p>
-      <div ref={canvasRef} className="staff-visual-canvas" onMouseLeave={() => { if (!dragState) setGhost(null) }}>
+      <div className="staff-visual-canvas" onMouseLeave={() => { if (!dragState) setGhost(null) }}>
         <StaffBlockPresentation
           block={{ ...block, content, settings }}
           playbackAudience="teacher"
           onLayout={setRenderedLayout}
+          authoringSurfaceRef={canvasRef}
           onChangeTempoBpm={(nextTempoBpm) => onChange({
             ...block,
             settings: {
@@ -604,8 +605,7 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
               tempoBpm: clampTempoBpm(nextTempoBpm),
             },
           })}
-        />
-        <div className="staff-authoring-overlay" style={{ height: layout.height }}>
+          authoringOverlay={<div className="staff-authoring-overlay" style={{ height: layout.height }}>
           {layout.measures.map((measureLayout) => (
             <button
               key={`measure-${measureLayout.measureIndex}`}
@@ -713,7 +713,8 @@ export function StaffVisualEditor({ block, onChange }: StaffVisualEditorProps) {
               />
             ) : null
           })()}
-        </div>
+          </div>}
+        />
       </div>
     </section>
   )

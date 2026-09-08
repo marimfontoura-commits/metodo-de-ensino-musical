@@ -103,7 +103,7 @@ export function ModalDialog({ isOpen, title, onClose, children, size = 'default'
 
   return createPortal(
     <div
-      className="modal-backdrop"
+      className="modal-backdrop ui-modal-backdrop"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose()
@@ -111,7 +111,7 @@ export function ModalDialog({ isOpen, title, onClose, children, size = 'default'
       }}
     >
       <div
-        className={`modal-dialog${size === 'wide' ? ' modal-dialog-wide' : ''}`}
+        className={`modal-dialog ui-modal-dialog${size === 'wide' ? ' modal-dialog-wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

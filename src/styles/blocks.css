@@ -948,6 +948,10 @@
   position: relative;
 }
 
+.staff-notation-surface {
+  position: relative;
+}
+
 .staff-notation-frame {
   position: relative;
   width: 100%;

@@ -80,6 +80,22 @@ export function insertBlock(book: Book, block: BookBlock): Book {
   }
 }
 
+export function insertBlockAtRootIndex(book: Book, block: BookBlock, rootIndex: number): Book {
+  const rootBlocks = getRootBlocks(book.blocks)
+  const boundedIndex = Math.max(0, Math.min(rootIndex, rootBlocks.length))
+  const nextRootBlock = rootBlocks[boundedIndex]
+
+  if (!nextRootBlock) {
+    return insertBlock(book, block)
+  }
+
+  const documentIndex = book.blocks.findIndex((candidate) => candidate.id === nextRootBlock.id)
+  const nextBlocks = [...book.blocks]
+  nextBlocks.splice(documentIndex, 0, block)
+
+  return { ...book, blocks: nextBlocks }
+}
+
 export function cloneBlock(book: Book, blockId: string): Book {
   const index = book.blocks.findIndex((block) => block.id === blockId)
   if (index === -1) {

@@ -1,4 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  pointerWithin,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+} from '@dnd-kit/core'
 import './App.css'
 import { TopBar, SidePanel, BookCanvas, BookReader, PropertiesInspector } from './components/editor'
 import type { BlockType, Book, BookBlock, EditorMode } from './models/book'
@@ -7,6 +17,7 @@ import {
   attachBlockToQuizSlot,
   cloneBlock,
   insertBlock,
+  insertBlockAtRootIndex,
   moveAttachedBlockToRoot,
   moveBlockDown,
   moveBlockUp,
@@ -17,12 +28,20 @@ import {
 import type { QuizDropTarget } from './components/blocks/QuizBlock/quizAttachmentDnd'
 import { loadBook, migrateLegacyQuizImages, saveBook } from './services/bookStorageService'
 import { createBlockByType, createInteractiveResponseBlockByType } from './components/blocks/registry'
+import { getBlockDefinition } from './components/blocks/registry'
 import type { QuizAttachmentTarget } from './components/blocks/types'
+import { Badge } from './components/ui'
+import { isLibraryDragData } from './components/editor/editorDnd'
+
+const editorCollisionDetection: CollisionDetection = (args) =>
+  isLibraryDragData(args.active.data.current) ? pointerWithin(args) : closestCenter(args)
 
 function App() {
   const [book, setBook] = useState<Book>(() => migrateLegacyQuizImages(loadBook() ?? createInitialBook()))
   const [mode, setMode] = useState<EditorMode>('edit')
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
+  const [draggedLibraryType, setDraggedLibraryType] = useState<BlockType | null>(null)
+  const editorDndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
   useEffect(() => {
     saveBook(book)
@@ -41,6 +60,12 @@ function App() {
   function handleAddBlock(type: BlockType) {
     const nextBlock = createNewBlock(type)
     setBook((current) => insertBlock(current, nextBlock))
+    setSelectedBlockId(nextBlock.id)
+  }
+
+  function handleInsertLibraryBlock(type: BlockType, rootIndex: number) {
+    const nextBlock = createNewBlock(type)
+    setBook((current) => insertBlockAtRootIndex(current, nextBlock, rootIndex))
     setSelectedBlockId(nextBlock.id)
   }
 
@@ -91,19 +116,30 @@ function App() {
 
   return (
     <div className="editor-shell">
-      <TopBar mode={mode} onSetMode={setMode} />
+      <TopBar bookTitle={book.title} mode={mode} onSetMode={setMode} />
 
       {mode === 'edit' ? (
-        <div className="editor-layout edit-mode-with-inspector">
+        <DndContext
+          sensors={editorDndSensors}
+          collisionDetection={editorCollisionDetection}
+          autoScroll={{ threshold: { x: 0.08, y: 0.08 }, acceleration: 6, interval: 10 }}
+          onDragStart={({ active }) => {
+            const data = active.data.current
+            setDraggedLibraryType(isLibraryDragData(data) ? data.blockType : null)
+          }}
+          onDragEnd={() => setDraggedLibraryType(null)}
+          onDragCancel={() => setDraggedLibraryType(null)}
+        >
+          <div className="editor-layout edit-mode-with-inspector">
           <SidePanel onAddBlock={handleAddBlock} />
 
           <section className="editor-content">
             <div className="book-meta">
-              <span>
+              <Badge tone={selectedIndex >= 0 ? 'info' : undefined}>
                 {selectedIndex >= 0
                   ? `Bloco selecionado: ${selectedIndex + 1}`
                   : 'Nenhum bloco selecionado'}
-              </span>
+              </Badge>
             </div>
 
             <BookCanvas
@@ -128,6 +164,7 @@ function App() {
               onMoveAttachedBlockToRoot={handleMoveAttachedBlockToRoot}
               onCreateQuizAttachment={handleCreateQuizAttachment}
               onMoveQuizAttachmentToRoot={handleMoveQuizAttachmentToRoot}
+              onInsertLibraryBlock={handleInsertLibraryBlock}
             />
           </section>
 
@@ -135,7 +172,16 @@ function App() {
             selectedBlock={selectedBlock}
             onChangeBlock={handleUpdateBlock}
           />
-        </div>
+          </div>
+          <DragOverlay dropAnimation={null}>
+            {draggedLibraryType ? (
+              <div className="library-drag-preview">
+                <strong aria-hidden="true">{getBlockDefinition(draggedLibraryType)?.icon}</strong>
+                <span>{getBlockDefinition(draggedLibraryType)?.name ?? draggedLibraryType}</span>
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
       ) : (
         <div className="reader-layout">
           <BookReader book={book} />

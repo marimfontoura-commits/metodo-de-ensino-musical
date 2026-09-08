@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode, type Ref } from 'react'
 import { describeStaff, normalizeStaffContent, normalizeStaffSettings, type StaffBlockData } from './types'
 import { StaffNotationRenderer } from './StaffNotationRenderer'
 import type { StaffRenderedLayout } from './staffLayout'
@@ -10,6 +10,8 @@ interface StaffBlockPresentationProps {
   onLayout?: (layout: StaffRenderedLayout) => void
   playbackAudience?: 'none' | 'teacher' | 'learner'
   onChangeTempoBpm?: (nextTempoBpm: number) => void
+  authoringOverlay?: ReactNode
+  authoringSurfaceRef?: Ref<HTMLDivElement>
 }
 
 export function StaffBlockPresentation({
@@ -17,6 +19,8 @@ export function StaffBlockPresentation({
   onLayout,
   playbackAudience = 'none',
   onChangeTempoBpm,
+  authoringOverlay,
+  authoringSurfaceRef,
 }: StaffBlockPresentationProps) {
   const content = useMemo(() => normalizeStaffContent(block.content), [block.content])
   const settings = useMemo(() => normalizeStaffSettings(block.settings), [block.settings])
@@ -63,7 +67,13 @@ export function StaffBlockPresentation({
         </div>
       ) : null}
       <div className="staff-presentation-stage">
-        <StaffNotationRenderer content={content} description={description} onLayout={handleLayout} />
+        <StaffNotationRenderer
+          content={content}
+          description={description}
+          onLayout={handleLayout}
+          authoringOverlay={authoringOverlay}
+          authoringSurfaceRef={authoringSurfaceRef}
+        />
         {activeEventLayout ? (
           <div className="staff-playback-overlay" aria-hidden="true">
             <span

@@ -1,4 +1,4 @@
-type EditorIconName = 'image' | 'moreVert' | 'arrowUp' | 'arrowDown' | 'delete' | 'close'
+type EditorIconName = 'image' | 'moreVert' | 'arrowUp' | 'arrowDown' | 'duplicate' | 'drag' | 'delete' | 'close'
 
 interface EditorIconProps {
   name: EditorIconName
@@ -48,6 +48,24 @@ export function EditorIcon({ name, className, size = 18, decorative = true }: Ed
         <svg {...commonProps}>
           <path d="M12 6V17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
           <path d="M7.5 12.5L12 17L16.5 12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )
+    case 'duplicate':
+      return (
+        <svg {...commonProps}>
+          <rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M16 8V6C16 4.9 15.1 4 14 4H6C4.9 4 4 4.9 4 6V14C4 15.1 4.9 16 6 16H8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      )
+    case 'drag':
+      return (
+        <svg {...commonProps}>
+          <circle cx="8" cy="7" r="1.5" fill="currentColor" />
+          <circle cx="16" cy="7" r="1.5" fill="currentColor" />
+          <circle cx="8" cy="12" r="1.5" fill="currentColor" />
+          <circle cx="16" cy="12" r="1.5" fill="currentColor" />
+          <circle cx="8" cy="17" r="1.5" fill="currentColor" />
+          <circle cx="16" cy="17" r="1.5" fill="currentColor" />
         </svg>
       )
     case 'delete':
