@@ -7,6 +7,7 @@ export function createInitialBook(): Book {
   return {
     id: createId('book'),
     title: 'Livro sem titulo',
+    tags: [],
     blocks: [],
   }
 }

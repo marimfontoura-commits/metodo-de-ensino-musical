@@ -1,4 +1,4 @@
-import type { BookBlock, BlockType } from '../../models/book'
+import type { BookBlock, BlockType, BookTag } from '../../models/book'
 import type { ReactElement } from 'react'
 import type {
   BlockDefinition,
@@ -67,6 +67,8 @@ function castEdit<T extends BookBlock>(
     block: T
     onChange: (next: T) => void
     allBlocks?: BookBlock[]
+    bookTags?: BookTag[]
+    onChangeBookTags?: (tags: BookTag[]) => void
     renderQuizAttachment?: (blockId: string) => ReactElement | null
     renderQuizAttachmentEditor?: BlockEditComponentProps['renderQuizAttachmentEditor']
     getQuizAttachmentEditorSize?: BlockEditComponentProps['getQuizAttachmentEditorSize']
@@ -81,6 +83,8 @@ function castEdit<T extends BookBlock>(
     block,
     onChange,
     allBlocks,
+    bookTags,
+    onChangeBookTags,
     renderQuizAttachment,
     renderQuizAttachmentEditor,
     getQuizAttachmentEditorSize,
@@ -94,6 +98,8 @@ function castEdit<T extends BookBlock>(
       block={block as T}
       onChange={(next) => onChange(next)}
       allBlocks={allBlocks}
+      bookTags={bookTags}
+      onChangeBookTags={onChangeBookTags}
       renderQuizAttachment={renderQuizAttachment}
       renderQuizAttachmentEditor={renderQuizAttachmentEditor}
       getQuizAttachmentEditorSize={getQuizAttachmentEditorSize}
@@ -110,14 +116,16 @@ function castView<T extends BookBlock>(
   Component: (props: {
     block: T
     allBlocks?: BookBlock[]
+    bookTags?: BookTag[]
     renderQuizAttachment?: (blockId: string) => ReactElement | null
     renderInteractiveResponse?: BlockViewComponentProps['renderInteractiveResponse']
   }) => ReactElement,
 ): (props: BlockViewComponentProps) => ReactElement {
-  return ({ block, allBlocks, renderQuizAttachment, renderInteractiveResponse }) => (
+  return ({ block, allBlocks, bookTags, renderQuizAttachment, renderInteractiveResponse }) => (
     <Component
       block={block as T}
       allBlocks={allBlocks}
+      bookTags={bookTags}
       renderQuizAttachment={renderQuizAttachment}
       renderInteractiveResponse={renderInteractiveResponse}
     />
@@ -305,6 +313,8 @@ interface BlockEditRendererProps {
   block: BookBlock
   onChange: (next: BookBlock) => void
   allBlocks?: BookBlock[]
+  bookTags?: BookTag[]
+  onChangeBookTags?: (tags: BookTag[]) => void
   onCreateQuizAttachment?: BlockEditComponentProps['onCreateQuizAttachment']
   onUpdateQuizAttachment?: BlockEditComponentProps['onUpdateQuizAttachment']
   onMoveQuizAttachmentToRoot?: BlockEditComponentProps['onMoveQuizAttachmentToRoot']
@@ -449,7 +459,7 @@ export function BlockInlineEditRenderer({
   )
 }
 
-export function BlockPropertiesRenderer({ block, onChange, allBlocks }: BlockEditRendererProps) {
+export function BlockPropertiesRenderer({ block, onChange, allBlocks, bookTags, onChangeBookTags }: BlockEditRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition || !definition.PropertiesComponent) {
     return <p>Tipo de bloco nao suportado: {block.type}</p>
@@ -461,6 +471,8 @@ export function BlockPropertiesRenderer({ block, onChange, allBlocks }: BlockEdi
       block={block}
       onChange={onChange}
       allBlocks={allBlocks}
+      bookTags={bookTags}
+      onChangeBookTags={onChangeBookTags}
       renderQuizAttachment={createQuizAttachmentRenderer(allBlocks)}
     />
   )
@@ -469,9 +481,10 @@ export function BlockPropertiesRenderer({ block, onChange, allBlocks }: BlockEdi
 interface BlockViewRendererProps {
   block: BookBlock
   allBlocks?: BookBlock[]
+  bookTags?: BookTag[]
 }
 
-export function BlockViewRenderer({ block, allBlocks }: BlockViewRendererProps) {
+export function BlockViewRenderer({ block, allBlocks, bookTags }: BlockViewRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition) {
     return <p>Tipo de bloco nao suportado: {block.type}</p>
@@ -482,6 +495,7 @@ export function BlockViewRenderer({ block, allBlocks }: BlockViewRendererProps) 
     <Component
       block={block}
       allBlocks={allBlocks}
+      bookTags={bookTags}
       renderQuizAttachment={createQuizAttachmentRenderer(allBlocks)}
       renderInteractiveResponse={createInteractiveResponseRenderer(allBlocks)}
     />

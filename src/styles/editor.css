@@ -47,6 +47,19 @@ body { margin: 0; min-height: 100vh; background: var(--color-background); color:
 .editor-content { min-width: 0; overflow: hidden; padding: var(--space-4) clamp(var(--space-4), 3vw, var(--space-8)) var(--space-8); background: var(--color-background); }
 .inspector-meta { display: inline-flex; margin: var(--space-3) 0 0; border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); background: var(--color-primary-container); color: var(--color-primary-hover); font-size: var(--font-size-helper); font-weight: var(--font-weight-semibold); }
 .inspector-content { padding-top: var(--space-2); }
+.heading-tag-settings { display: grid; gap: var(--space-2); margin: var(--space-4) 0; }
+.heading-tag-settings > .ui-button { justify-self: start; }
+.editor-layout .reader-heading-tag { display: none; }
+.book-tags-dialog { display: grid; gap: var(--space-6); }
+.book-tags-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.book-tags-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--color-border); padding: var(--space-2) 0; }
+.book-tags-list li > div { display: flex; gap: var(--space-1); }
+.book-tag-summary { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-2); font-weight: var(--font-weight-medium); }
+.book-tag-summary > span { width: 14px; height: 14px; flex: 0 0 auto; border: 1px solid rgba(32, 38, 45, 0.18); border-radius: var(--radius-pill); }
+.book-tag-form { display: grid; gap: var(--space-3); border-radius: var(--radius-medium); padding: var(--space-4); background: var(--color-surface-subtle); }
+.book-tag-form h4 { margin: 0; }
+.book-tag-color-input { width: 64px; height: var(--control-height); border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); padding: 3px; background: var(--color-surface); cursor: pointer; }
+.book-tag-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .inspector-empty { display: grid; justify-items: center; gap: var(--space-2); margin: 0; border: 1px dashed var(--color-border); border-radius: var(--radius-large); padding: var(--space-8) var(--space-4); color: var(--muted); text-align: center; }
 .inspector-empty p { margin: 0; font-size: var(--font-size-body-small); }
 .inspector-empty-icon { display: grid; width: 40px; height: 40px; place-items: center; border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-primary); font-size: 1.5rem; }

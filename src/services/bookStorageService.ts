@@ -9,6 +9,7 @@ import {
 import { hasRenderableImage } from '../components/blocks/imageSource'
 import type { ContentWidth } from '../models/layoutOptions'
 import { STAFF_BLOCK_TYPE, normalizeStaffContent, normalizeStaffSettings } from '../components/blocks/StaffBlock/types'
+import { normalizeBookTags } from './bookTags'
 
 const STORAGE_KEY = 'interactive-book-editor:v1'
 
@@ -24,7 +25,8 @@ export function loadBook(): Book | null {
 
   try {
     const book = JSON.parse(rawValue) as Book
-    let changed = false
+    const tags = normalizeBookTags(book.tags)
+    let changed = JSON.stringify(tags) !== JSON.stringify(book.tags)
     const blocks = book.blocks.map((block) => {
       if (block.type !== STAFF_BLOCK_TYPE) {
         return block
@@ -43,7 +45,7 @@ export function loadBook(): Book | null {
       return { ...block, content, settings }
     })
 
-    return changed ? { ...book, blocks } : book
+    return changed ? { ...book, tags, blocks } : { ...book, tags }
   } catch {
     return null
   }

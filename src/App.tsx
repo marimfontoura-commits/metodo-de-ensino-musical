@@ -171,6 +171,9 @@ function App() {
           <PropertiesInspector
             selectedBlock={selectedBlock}
             onChangeBlock={handleUpdateBlock}
+            allBlocks={book.blocks}
+            bookTags={book.tags}
+            onChangeBookTags={(tags) => setBook((current) => ({ ...current, tags }))}
           />
           </div>
           <DragOverlay dropAnimation={null}>

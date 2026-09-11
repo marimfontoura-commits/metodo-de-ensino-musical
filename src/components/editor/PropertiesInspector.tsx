@@ -1,13 +1,16 @@
-import type { BookBlock } from '../../models/book'
+import type { BookBlock, BookTag } from '../../models/book'
 import { BlockPropertiesRenderer, getBlockLabel, hasPropertiesEditor } from '../blocks/registry'
 import '../../styles/editor.css'
 
 interface PropertiesInspectorProps {
   selectedBlock: BookBlock | null
   onChangeBlock: (blockId: string, next: BookBlock) => void
+  bookTags: BookTag[]
+  allBlocks: BookBlock[]
+  onChangeBookTags: (tags: BookTag[]) => void
 }
 
-export function PropertiesInspector({ selectedBlock, onChangeBlock }: PropertiesInspectorProps) {
+export function PropertiesInspector({ selectedBlock, onChangeBlock, bookTags, allBlocks, onChangeBookTags }: PropertiesInspectorProps) {
   if (!selectedBlock) {
     return (
       <aside className="inspector-panel" aria-label="Painel de propriedades">
@@ -39,6 +42,9 @@ export function PropertiesInspector({ selectedBlock, onChangeBlock }: Properties
           <BlockPropertiesRenderer
             block={selectedBlock}
             onChange={(next) => onChangeBlock(selectedBlock.id, next)}
+            allBlocks={allBlocks}
+            bookTags={bookTags}
+            onChangeBookTags={onChangeBookTags}
           />
         </div>
       ) : (

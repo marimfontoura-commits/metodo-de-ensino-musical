@@ -1,7 +1,11 @@
+import type { CSSProperties } from 'react'
 import type { Book } from '../../models/book'
 import { BlockViewRenderer } from '../blocks/registry'
 import { getRootBlocks } from '../blocks/quizAttachmentSlots'
+import { HEADING_BLOCK_TYPE, normalizeHeadingSettings } from '../blocks/HeadingBlock'
 import { BookTitleBanner } from './BookTitleBanner'
+import { PedagogicalKicker } from './PedagogicalKicker'
+import { getPedagogicalRole } from './pedagogicalRoles'
 import '../../styles/editor.css'
 
 interface BookReaderProps {
@@ -31,11 +35,31 @@ export function BookReader({ book }: BookReaderProps) {
         ) : null}
 
         <div className="reader-blocks">
-          {rootBlocks.map((block) => (
-            <section key={block.id} className={getReaderBlockClassName(block.type)}>
-              <BlockViewRenderer block={block} allBlocks={book.blocks} />
-            </section>
-          ))}
+          {rootBlocks.map((block, blockIndex) => {
+            const sectionHeading = [...rootBlocks.slice(0, blockIndex + 1)].reverse().find(
+              (candidate) => candidate.type === HEADING_BLOCK_TYPE
+                && normalizeHeadingSettings(candidate.settings).level === 1,
+            )
+            const sectionTagId = sectionHeading
+              ? normalizeHeadingSettings(sectionHeading.settings).tagId
+              : undefined
+            const sectionAccent = book.tags.find((tag) => tag.id === sectionTagId)?.color
+
+            const pedagogicalRole = getPedagogicalRole(block)
+            const style = sectionAccent ? { '--section-accent': sectionAccent } as CSSProperties : undefined
+
+            return (
+              <section
+                key={block.id}
+                className={getReaderBlockClassName(block.type)}
+                data-pedagogical-role={pedagogicalRole ?? undefined}
+                style={style}
+              >
+                {pedagogicalRole ? <PedagogicalKicker role={pedagogicalRole} /> : null}
+                <BlockViewRenderer block={block} allBlocks={book.blocks} bookTags={book.tags} />
+              </section>
+            )
+          })}
         </div>
       </article>
     </main>

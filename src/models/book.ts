@@ -7,9 +7,16 @@ export interface BookBlock {
   settings: unknown
 }
 
+export interface BookTag {
+  id: string
+  name: string
+  color: string
+}
+
 export interface Book {
   id: string
   title: string
+  tags: BookTag[]
   blocks: BookBlock[]
 }
 

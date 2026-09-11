@@ -14,6 +14,7 @@ export interface HeadingBlockSettings {
   alignment: HeadingAlignment
   bold: boolean
   italic: boolean
+  tagId?: string
 }
 
 export const DEFAULT_HEADING_SETTINGS: HeadingBlockSettings = {
@@ -47,6 +48,7 @@ export function normalizeHeadingSettings(value: unknown): HeadingBlockSettings {
     alignment: normalizeHeadingAlignment(raw.alignment),
     bold: typeof raw.bold === 'boolean' ? raw.bold : DEFAULT_HEADING_SETTINGS.bold,
     italic: typeof raw.italic === 'boolean' ? raw.italic : DEFAULT_HEADING_SETTINGS.italic,
+    tagId: typeof raw.tagId === 'string' && raw.tagId.trim() ? raw.tagId.trim() : undefined,
   }
 }
 

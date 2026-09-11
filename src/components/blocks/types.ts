@@ -1,5 +1,5 @@
 import type { ComponentType, ReactElement } from 'react'
-import type { BookBlock } from '../../models/book'
+import type { BookBlock, BookTag } from '../../models/book'
 import type {
   InteractiveMusicResourceContract,
   InteractiveResponseComponentProps,
@@ -44,6 +44,8 @@ export interface BlockEditComponentProps {
   block: BookBlock
   onChange: (next: BookBlock) => void
   allBlocks?: BookBlock[]
+  bookTags?: BookTag[]
+  onChangeBookTags?: (tags: BookTag[]) => void
   renderQuizAttachment?: (blockId: string) => ReactElement | null
   renderQuizAttachmentEditor?: (
     block: BookBlock,
@@ -60,6 +62,7 @@ export interface BlockEditComponentProps {
 export interface BlockViewComponentProps {
   block: BookBlock
   allBlocks?: BookBlock[]
+  bookTags?: BookTag[]
   renderQuizAttachment?: (blockId: string) => ReactElement | null
   renderInteractiveResponse?: (
     blockId: string,
