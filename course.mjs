@@ -151,7 +151,16 @@ export async function handleCourse(request, user, store) {
     for (let attempt = 0; attempt < 6; attempt++) {
       const row = await store.read();
       const course = row?.data ?? initial();
-      const payload = () => ({editor,course:view(course,false), ...(editor ? {editorCourse:view(course,true)}:{})});
+      const payload = () => {
+        const allowed = Array.isArray(user.lessonIds) ? new Set(user.lessonIds) : null;
+        const visible = editor || !allowed ? course : course.filter(lesson => allowed.has(lesson.id));
+        const published = view(visible, false);
+        return {
+          editor,
+          course: editor ? published : published.filter(lesson => lesson.materials.length),
+          ...(editor ? {editorCourse:view(course,true)} : {})
+        };
+      };
       if (!write) return json(payload());
       const error = update(course,action,user.email);
       if (typeof error === 'string') return json({error},400);

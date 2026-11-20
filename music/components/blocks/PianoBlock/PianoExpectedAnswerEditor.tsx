@@ -80,10 +80,6 @@ export function PianoExpectedAnswerEditor({ content, settings, onSave }: PianoEx
       </div>
 
       <ModalDialog isOpen={isOpen} title="Definir resposta esperada" onClose={closeEditor}>
-        <div className="quiz-modal-header">
-          <h3 className="quiz-modal-title">Definir resposta esperada</h3>
-          <button type="button" className="ghost-button" onClick={closeEditor}>Fechar</button>
-        </div>
         <div className="piano-expected-answer-modal">
           <p>Selecione no teclado as notas que devem ser consideradas corretas.</p>
           <PianoKeyboard

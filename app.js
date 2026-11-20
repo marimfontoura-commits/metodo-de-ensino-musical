@@ -1,3 +1,4 @@
+import { showDismissibleDialog } from './dialogs.mjs';
 import { isMusicType, mountMusic, newLessonBlock } from './music.js';
 const nav = document.querySelector('#nav');
 const main = document.querySelector('#main');
@@ -291,7 +292,7 @@ async function requestCourse(action) {
 
 function operationProgress(message) {
   const dialog = document.querySelector('dialog[open]');
-  const container = dialog ?? document.body;
+  const container = dialog?.querySelector(':scope > .dialog-content') ?? dialog ?? document.body;
   const indicator = document.createElement('div');
   indicator.className = 'operation-progress';
   indicator.setAttribute('role', 'status');
@@ -386,7 +387,7 @@ function confirmDeletion(lesson, material) {
     }
   };
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
   input.focus();
 }
 
@@ -413,7 +414,7 @@ function renameLesson(lesson) {
     } else submit.disabled = false;
   };
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
   input.select();
 }
 
@@ -426,9 +427,8 @@ function openEditorLesson(id) {
 function renderEditorOverview() {
   el('h1', main, 'Editar aulas').tabIndex = -1;
   const lessons = el('div', main, null, 'lesson-grid');
-  course.forEach((lesson, index) => {
+  course.forEach(lesson => {
     const card = el('article', lessons, null, 'lesson-card');
-    el('div', card, 'Aula ' + (index + 1), 'eyebrow');
     el('h2', card, lesson.title);
     const published = lesson.materials.filter(item => item.published).length;
     el('p', card, published + ' publicados · ' + (lesson.materials.length - published) + ' rascunhos', 'muted');
@@ -475,7 +475,7 @@ function newMaterial(lesson) {
     }
   };
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
   input.focus();
 }
 
@@ -483,7 +483,6 @@ function showVersion(entry, restore, conflict = false) {
   const dialog = el('dialog', document.body);
   dialog.className = 'material-preview';
   dialog.setAttribute('aria-label', conflict ? 'Conflito de edição' : 'Versão do material');
-  button(dialog, 'Fechar', () => dialog.close());
   el('h2', dialog, 'Versão ' + entry.number + ' · ' + entry.content.title);
   el('p', dialog, entry.author + ' · ' + new Date(entry.date).toLocaleString('pt-BR'));
   el('p', dialog, entry.description);
@@ -494,7 +493,7 @@ function showVersion(entry, restore, conflict = false) {
     restore();
   }, 'primary');
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
 }
 
 function showConflict(entry) {
@@ -662,11 +661,10 @@ function renderEditor(lesson, material) {
     const preview = el('dialog', document.body);
     preview.className = 'material-preview';
     preview.setAttribute('aria-label', 'Prévia do material');
-    button(preview, 'Fechar prévia', () => preview.close());
     el('h2', preview, draft.title);
     draft.blocks.forEach(block => renderBlock(preview, block));
     preview.addEventListener('close', () => preview.remove(), {once:true});
-    preview.showModal();
+    showDismissibleDialog(preview);
   });
   const versionPanel = el('section', main, null, 'card');
   el('h2', versionPanel, 'Versões do material');
@@ -741,7 +739,7 @@ function chooseMaterialPosition(lesson, item) {
     dialog.remove();
     document.getElementById('reorder-' + item.id)?.focus();
   }, {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
   select.focus();
 }
 
@@ -830,7 +828,7 @@ function renderOverview(published, count, percentage) {
     const entry = button(card, label + ' →', () => openStudentLesson(lesson.id), 'primary');
     entry.setAttribute('aria-label', label + ' — ' + lesson.title);
   });
-  if (!published.length) el('p', lessons, 'Nenhuma aula publicada.');
+  if (!published.length) el('p', lessons, studentAccount ? 'Nenhuma aula disponível para você no momento.' : 'Nenhuma aula publicada.');
 }
 
 function openStudentLesson(id) {
@@ -898,7 +896,7 @@ function render() {
     const doneHere = publishedHere.filter(item => completed.includes(item.id)).length;
     details.open = openLessons.has(lesson.id) || visible.some(item => item.id === selected);
     details.ontoggle = () => details.open ? openLessons.add(lesson.id) : openLessons.delete(lesson.id);
-    el('summary', details, 'Aula ' + (index + 1) + ' · ' + lesson.title);
+    el('summary', details, editing ? lesson.title : 'Aula ' + (index + 1) + ' · ' + lesson.title);
     if (editing) button(details, 'Visão geral da aula', () => openEditorLesson(lesson.id), 'entry');
     el('small', details, doneHere + '/' + publishedHere.length + ' concluídos');
     visible.forEach(item => {
@@ -928,7 +926,6 @@ function render() {
       render();
       main.querySelector('h1')?.focus();
     }, 'back');
-    el('div', main, 'Aula ' + (course.indexOf(lesson) + 1), 'eyebrow');
     el('h1', main, lesson.title).tabIndex = -1;
     const actions = el('div', main, null, 'actions');
     button(actions, 'Adicionar material', () => newMaterial(lesson), 'primary');
@@ -1014,7 +1011,7 @@ const lessonForm = document.querySelector('#lesson-form');
 const lessonTitle = document.querySelector('#lesson-title');
 createLesson.onclick = () => {
   lessonForm.reset();
-  lessonDialog.showModal();
+  showDismissibleDialog(lessonDialog);
   lessonTitle.focus();
 };
 document.querySelector('#cancel-lesson').onclick = () => lessonDialog.close();
@@ -1183,7 +1180,7 @@ function richTextEditor(parent, block) {
     };
     input.oninput = ()=>input.setCustomValidity('');
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    dialog.showModal();
+    showDismissibleDialog(dialog);
     input.focus();
   });
   link.onmousedown = event => event.preventDefault();
@@ -1229,7 +1226,7 @@ function richTextEditor(parent, block) {
       dialog.close();
     };
     dialog.addEventListener('close', () => dialog.remove(), {once:true});
-    dialog.showModal();
+    showDismissibleDialog(dialog);
     definition.focus();
   });
   glossary.onmousedown = event => event.preventDefault();
@@ -1290,7 +1287,6 @@ function bindGlossary(container) {
 function openTools() {
   const panel = document.querySelector('#panel');
   panel.replaceChildren();
-  button(panel, 'Fechar', () => panel.close());
   el('h2', panel, 'Ferramentas');
   const lessonId = editing ? editorLessonId : studentLessonId ?? course.find(lesson => lesson.materials.some(item => item.id === selected))?.id;
   let count = 0;
@@ -1305,16 +1301,15 @@ function openTools() {
       button(panel, block.toolName || material.title + ' · Ferramenta ' + (index + 1), () => {
         const dialog = el('dialog', document.body, null, 'material-preview tool-preview');
         dialog.setAttribute('aria-label', block.toolName || 'Ferramenta');
-        button(dialog, 'Fechar ferramenta', () => dialog.close());
         el('h2', dialog, block.toolName || 'Ferramenta');
         renderBlock(dialog, block, true);
         dialog.addEventListener('close', () => dialog.remove(), {once:true});
-        dialog.showModal();
+        showDismissibleDialog(dialog);
       }, 'tool-entry');
     }
   }
   if (!count) el('p', panel, 'Nenhuma ferramenta disponível neste contexto.');
-  panel.showModal();
+  showDismissibleDialog(panel);
 }
 
 let draggedBlock = null;
@@ -1329,7 +1324,6 @@ function chooseBlockType(index) {
   const dialog = el('dialog', document.body, null, 'material-preview block-type-picker');
   dialog.setAttribute('aria-label', 'Adicionar bloco');
   el('h2', dialog, 'Adicionar bloco');
-  button(dialog, 'Cancelar', () => dialog.close());
   const choices = el('div', dialog, null, 'block-type-choices');
   for (const type of types) {
     button(choices, type, () => {
@@ -1340,7 +1334,7 @@ function chooseBlockType(index) {
     });
   }
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
 }
 
 function addBlockSlot(parent, index) {
@@ -1382,7 +1376,7 @@ function chooseBlockPosition(block) {
     if (destination !== index) moveEditorBlock(block,target,destination > index);
   }, 'primary');
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  dialog.showModal();
+  showDismissibleDialog(dialog);
   positions.focus();
 }
 

@@ -166,10 +166,6 @@ export function HeadingBlockProperties({
 
       <ModalDialog isOpen={isManagingTags} title="Tags do livro" onClose={() => setIsManagingTags(false)}>
         <div className="book-tags-dialog">
-          <div className="quiz-modal-header">
-            <h3 className="quiz-modal-title">Tags do livro</h3>
-            <Button type="button" variant="ghost" compact onClick={() => setIsManagingTags(false)}>Fechar</Button>
-          </div>
 
           {bookTags.length ? (
             <ul className="book-tags-list">

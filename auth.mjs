@@ -1,3 +1,4 @@
+import { showDismissibleDialog } from './dialogs.mjs';
 const byId = id => document.getElementById(id);
 const form = byId('login-form');
 const message = byId('login-message');
@@ -74,6 +75,52 @@ function enableStudentPanel() {
   const resetForm = byId('student-reset-form');
   const resetPassword = byId('student-reset-password');
   let resetTarget = null;
+  const lessonsForm = byId('student-lessons-form');
+  const allLessons = byId('student-all-lessons');
+  const lessonOptions = byId('student-lesson-options');
+  const lessonList = byId('student-lesson-list');
+  let lessonTarget = null;
+  function closeLessonSelection() {
+    lessonTarget = null;
+    lessonsForm.hidden = true;
+    lessonList.replaceChildren();
+  }
+  byId('student-lessons-cancel').onclick = closeLessonSelection;
+  allLessons.onchange = () => { lessonOptions.disabled = allLessons.checked; };
+  function selectLessons(student, lessons) {
+    clearCredentials();
+    cancelReset();
+    status.textContent = '';
+    lessonTarget = student;
+    byId('student-lessons-title').textContent = 'Aulas de ' + student.name;
+    lessonList.replaceChildren();
+    const assigned = new Set(student.lessonIds ?? lessons.map(lesson => lesson.id));
+    const counts = new Map();
+    for (const lesson of lessons) counts.set(lesson.title, (counts.get(lesson.title) ?? 0) + 1);
+    for (const lesson of lessons) {
+      const label = document.createElement('label');
+      label.className = 'lesson-access-option';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = 'lesson';
+      input.value = lesson.id;
+      input.checked = assigned.has(lesson.id);
+      const text = document.createElement('span');
+      text.textContent = lesson.title + (lesson.published ? '' : ' (sem material publicado)');
+      if (counts.get(lesson.title) > 1) {
+        const id = document.createElement('small');
+        id.textContent = 'ID ' + lesson.id;
+        text.append(document.createElement('br'), id);
+      }
+      label.append(input, text);
+      lessonList.append(label);
+    }
+    if (!lessons.length) lessonList.textContent = 'Nenhuma aula cadastrada.';
+    allLessons.checked = student.lessonIds === null;
+    lessonOptions.disabled = allLessons.checked;
+    lessonsForm.hidden = false;
+    allLessons.focus();
+  }
   function cancelReset() {
     resetTarget = null;
     resetForm.reset();
@@ -90,7 +137,7 @@ function enableStudentPanel() {
   };
 
   async function refresh() {
-    const {students} = await api('students');
+    const {students, lessons} = await api('students');
     list.replaceChildren();
     for (const student of students) {
       const row = document.createElement('li');
@@ -101,11 +148,16 @@ function enableStudentPanel() {
       info.className = 'muted';
       const state = student.temporaryExpired ? 'Senha temporária expirada' : student.temporary ? 'Aguardando primeiro acesso' : 'Acesso ativo';
       info.textContent = student.username + ' · ' + state;
-      label.append(name, info);
+      const availability = document.createElement('div');
+      availability.className = 'muted';
+      const assigned = lessons.filter(lesson => student.lessonIds?.includes(lesson.id)).length;
+      availability.textContent = student.lessonIds === null ? 'Todas as aulas' : assigned === 1 ? '1 aula selecionada' : assigned + ' aulas selecionadas';
+      label.append(name, info, availability);
       const reset = document.createElement('button');
       reset.textContent = 'Redefinir senha';
       reset.setAttribute('aria-label', 'Redefinir senha de ' + student.name + ' (' + student.username + ')');
       reset.onclick = () => {
+        closeLessonSelection();
         cancelReset();
         clearCredentials();
         resetTarget = student;
@@ -122,6 +174,7 @@ function enableStudentPanel() {
         status.textContent = '';
         clearCredentials();
         cancelReset();
+        closeLessonSelection();
         remove.disabled = true;
         try {
           await api('students', {action:'delete', username:student.username, id:student.id});
@@ -133,7 +186,11 @@ function enableStudentPanel() {
       };
       const actions = document.createElement('div');
       actions.className = 'student-actions';
-      actions.append(reset, remove);
+      const select = document.createElement('button');
+      select.textContent = 'Selecionar aulas';
+      select.setAttribute('aria-label', 'Selecionar aulas de ' + student.name + ' (' + student.username + ')');
+      select.onclick = () => selectLessons(student, lessons);
+      actions.append(select, reset, remove);
       row.append(label, actions);
       list.append(row);
     }
@@ -166,7 +223,17 @@ function enableStudentPanel() {
     status.textContent = 'Senha redefinida.';
   });
 
+  submit(lessonsForm, status, async () => {
+    const target = lessonTarget;
+    if (!target) return;
+    const lessonIds = allLessons.checked ? null : [...lessonList.querySelectorAll('input:checked')].map(input => input.value);
+    await api('students', {action:'assign-lessons', username:target.username, id:target.id, lessonIds});
+    closeLessonSelection();
+    await refresh();
+    status.textContent = 'Aulas atualizadas.';
+  });
   panel.addEventListener('close', () => {
+    closeLessonSelection();
     clearCredentials();
     cancelReset();
     newStudent.reset();
@@ -176,7 +243,7 @@ function enableStudentPanel() {
   opener.onclick = async () => {
     list.replaceChildren();
     status.textContent = 'Carregando alunos…';
-    panel.showModal();
+    showDismissibleDialog(panel);
     try { await refresh(); status.textContent = ''; }
     catch (error) { status.textContent = error.message; }
   };

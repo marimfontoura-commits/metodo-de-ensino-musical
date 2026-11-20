@@ -41,10 +41,6 @@ export function StaffExpectedAnswerEditor({ block, settings, onSave }: StaffExpe
       </button>
 
       <ModalDialog isOpen={isOpen} title="Definir divisões corretas" onClose={closeEditor} size="wide">
-        <div className="quiz-modal-header">
-          <h3 className="quiz-modal-title">Definir divisões corretas</h3>
-          <button type="button" className="ghost-button" onClick={closeEditor}>Fechar</button>
-        </div>
         <p>Selecione as fronteiras de tempo que formam a resposta correta.</p>
         <StaffBeatMarkerSelector block={block} markers={draftMarkers} onChange={setDraftMarkers} />
         <div className="staff-marker-summary" role="status" aria-live="polite">

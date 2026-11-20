@@ -1,15 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleMusicRequest } from './accounts.mjs';
+import { build } from 'esbuild';
 import { memoryStore } from './local-store.mjs';
 
 test('cadastro, primeiro acesso, progresso isolado e redefinição', async () => {
   const origin = 'https://musica.example';
   const store = memoryStore();
+  const bundle = await build({entryPoints:['course.mjs'], bundle:true, write:false, format:'esm', platform:'node'});
+  const {handleCourse} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+  const content = memoryStore();
+  const courseStore = {read:() => content.read('course'), write:(data,etag) => content.write('course',data,etag)};
+  const published = id => ({id, published:1, versions:[{number:1, content:{title:id, blocks:[{type:'Texto',body:'Exemplo'}]}}]});
+  await courseStore.write([
+    {id:'aula-1', title:'Introdução', materials:[published('intro')]},
+    {id:'aula-2', title:'Ritmo', materials:[published('pulso')]},
+    {id:'rascunho', title:'Em edição', materials:[]},
+    {id:'aula-3', title:'Ritmo', materials:[published('pausa')]},
+    {id:'aula-4', title:'Revisão', materials:[published('revisao')]}
+  ]);
   const extras = {
     env:{DEV_PASSWORD:'demonstracao-professor', SESSION_SECRET:'chave-de-teste-com-mais-de-trinta-e-dois-caracteres'},
-    ip:'192.0.2.9', store, course:(request, user) => Response.json({}, {status:user ? 200 : 401}),
-    publishedIds:async () => new Set(['pulso','pausa'])
+    ip:'192.0.2.9', store, course:(request,user) => handleCourse(request,user,courseStore)
   };
   const call = (path, data, cookie, requestOrigin = origin) => handleMusicRequest(new Request(origin + '/api/' + path, {
     method:data ? 'POST' : 'GET',
@@ -35,6 +47,9 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   assert.equal((await create('leo','Leo',leoTemporary)).status,201);
   const listed = await (await call('students',null,teacher)).json();
   assert.equal(listed.students.length,2);
+  assert.equal(listed.lessons.filter(lesson => lesson.title === 'Ritmo').length,2);
+  const leoId = listed.students.find(student => student.username === 'leo').id;
+  const assign = (username,id,lessonIds,cookie = teacher) => call('students',{action:'assign-lessons',username,id,lessonIds},cookie);
   assert.ok(!JSON.stringify(listed).includes(anaTemporary));
   assert.notEqual((await store.read('student/ana.silva')).data.hash,anaTemporary);
 
@@ -51,7 +66,15 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   const anaActive = session(await finish(anaInitial,anaPassword));
   const leoActive = session(await finish(leoInitial,'senha individual do Leo'));
   assert.equal((await call('session',null,anaInitial)).status,401);
-  assert.equal((await call('course',null,anaActive)).status,200);
+  const visible = async cookie => (await (await call('course',null,cookie)).json()).course.map(lesson => lesson.id);
+  assert.deepEqual(await visible(anaActive),['aula-1','aula-2','aula-3','aula-4']);
+  assert.equal((await assign('leo',leoId,['aula-1','aula-4'],anaActive)).status,403);
+  assert.equal((await assign('ana.silva',anaId,['inexistente'])).status,400);
+  assert.equal((await assign('ana.silva',anaId,['aula-3','rascunho','aula-2'])).status,200);
+  assert.equal((await assign('leo',leoId,['aula-1','aula-4'])).status,200);
+  assert.deepEqual(await visible(anaActive),['aula-2','aula-3']);
+  assert.deepEqual(await visible(leoActive),['aula-1','aula-4']);
+  assert.equal((await call('progress',{materialId:'pulso',completed:true},leoActive)).status,404);
   assert.equal((await call('progress',{materialId:'inexistente',completed:true},anaActive)).status,404);
   assert.equal((await call('progress',{materialId:'pulso',completed:true},anaActive,'https://outra.example')).status,403);
   const saved = await Promise.all(['pulso','pausa'].map(materialId => call('progress',{materialId,completed:true},anaActive)));
@@ -60,6 +83,13 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   const otherBrowser = session(await login('ana.silva',anaPassword));
   const anaProgress = await (await call('progress',null,otherBrowser)).json();
   assert.deepEqual(new Set(anaProgress.completed),new Set(['pulso','pausa']));
+
+  assert.equal((await assign('ana.silva',anaId,[])).status,200);
+  assert.deepEqual(await visible(anaActive),[]);
+  assert.deepEqual(await (await call('progress',null,anaActive)).json(),{completed:[]});
+  assert.equal((await assign('ana.silva',anaId,null)).status,200);
+  assert.deepEqual(await visible(anaActive),['aula-1','aula-2','aula-3','aula-4']);
+  assert.deepEqual(new Set((await (await call('progress',null,anaActive)).json()).completed),new Set(['pulso','pausa']));
 
   const replacement = 'nova senha inicial de Ana';
   const reset = await call('students',{action:'reset',username:'ana.silva',id:anaId,password:replacement},teacher);

@@ -13,7 +13,7 @@ const courseStore = {read:() => content.read('course'), write:(data,etag) => con
 const port = Number(process.env.PORT ?? 8080);
 const origin = 'http://localhost:' + port;
 const env = {DEV_PASSWORD:randomBytes(12).toString('base64url'), SESSION_SECRET:randomBytes(32).toString('base64url')};
-const files = { '/':'text/html', '/auth.js':'text/javascript', '/app.js':'text/javascript', '/music.js':'text/javascript',
+const files = { '/':'text/html', '/auth.js':'text/javascript', '/app.js':'text/javascript', '/dialogs.mjs':'text/javascript', '/music.js':'text/javascript',
   '/style.css':'text/css', '/music.css':'text/css' };
 
 createServer(async (req, res) => {
@@ -30,12 +30,7 @@ createServer(async (req, res) => {
       const response = await handleMusicRequest(new Request(url, {
         method:req.method, headers:req.headers, body:chunks.length ? Buffer.concat(chunks) : undefined
       }), {
-        env, ip:'localhost', store, course:(request, actor) => handleCourse(request, actor, courseStore),
-        async publishedIds() {
-          const response = await handleCourse(new Request(origin + '/api/course'), {id:'preview', email:'Aluno', roles:[]}, courseStore);
-          const {course} = await response.json();
-          return new Set(course.flatMap(lesson => lesson.materials.map(item => item.id)));
-        }
+        env, ip:'localhost', store, course:(request, actor) => handleCourse(request, actor, courseStore)
       });
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));

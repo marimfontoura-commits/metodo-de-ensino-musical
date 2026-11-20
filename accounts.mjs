@@ -53,7 +53,7 @@ async function authenticate(request, secret, store) {
   const student = row?.data;
   if (!student || student.deleted || student.id !== data.id || student.revision !== data.revision ||
       (student.temporary && student.temporaryUntil <= Date.now())) return null;
-  return {role:'student', id:student.id, email:student.name, roles:[], student, row};
+  return {role:'student', id:student.id, email:student.name, roles:[], lessonIds:student.lessonIds ?? null, student, row};
 }
 
 async function reserveAttempt(store, key, limit) {
@@ -70,28 +70,47 @@ async function reserveAttempt(store, key, limit) {
 }
 
 function publicStudent(student) {
-  return {id:student.id, name:student.name, username:student.username, temporary:student.temporary,
+  return {id:student.id, name:student.name, username:student.username, temporary:student.temporary, lessonIds:student.lessonIds ?? null,
     temporaryExpired:student.temporary && student.temporaryUntil <= Date.now()};
 }
 
-async function manageStudents(request, store, user) {
+async function readCourse(request, course, user) {
+  const response = await course(new Request(new URL('/api/course', request.url)), user);
+  if (!response.ok) throw new Error('Trilha indisponível');
+  return response.json();
+}
+
+async function catalog(request, course, user) {
+  const {editorCourse} = await readCourse(request, course, user);
+  return editorCourse.map(({id, title, materials}) => ({id, title, published:materials.some(item => item.published)}));
+}
+
+async function manageStudents(request, store, user, course) {
   if (user?.role !== 'dev') return reply({error:'Acesso exclusivo de professor.'}, 403);
   if (request.method === 'GET') {
     const students = (await store.list('student/')).filter(student => !student.deleted).map(publicStudent);
-    return reply({students:students.sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'))});
+    return reply({students:students.sort((a,b) => a.name.localeCompare(b.name, 'pt-BR')), lessons:await catalog(request, course, user)});
   }
   if (request.method !== 'POST') return reply({error:'Método inválido.'}, 405);
   const input = await request.json().catch(() => null);
   const username = usernameOf(input?.username);
   if (!validUsername(username)) return reply({error:'Use de 3 a 32 caracteres no usuário: letras sem acento, números, ponto, hífen ou sublinhado.'}, 400);
   const action = input.action;
-  if (!['create','reset','delete'].includes(action)) return reply({error:'Operação inválida.'}, 400);
+  if (!['create','reset','delete','assign-lessons'].includes(action)) return reply({error:'Operação inválida.'}, 400);
   const create = action === 'create';
   const key = accountKey(username);
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (create && (!name || name.length > 100)) return reply({error:'Informe um nome de até 100 caracteres.'}, 400);
-  if (action !== 'delete' && !validPassword(input.password)) return reply({error:'Informe uma senha inicial de 12 a 128 caracteres.'}, 400);
-  const credential = action === 'delete' ? null : await passwordRecord(input.password);
+  const assigning = action === 'assign-lessons';
+  if (assigning && input.lessonIds !== null) {
+    if (!Array.isArray(input.lessonIds) || !input.lessonIds.every(id => typeof id === 'string')) {
+      return reply({error:'Seleção de aulas inválida.'}, 400);
+    }
+    const lessonIds = new Set((await catalog(request, course, user)).map(lesson => lesson.id));
+    if (input.lessonIds.some(id => !lessonIds.has(id))) return reply({error:'Uma das aulas foi removida. Atualize a lista.'}, 400);
+  }
+  if ((create || action === 'reset') && !validPassword(input.password)) return reply({error:'Informe uma senha inicial de 12 a 128 caracteres.'}, 400);
+  const credential = create || action === 'reset' ? await passwordRecord(input.password) : null;
   for (let retry = 0; retry < 8; retry++) {
     const row = await store.read(key);
     const active = row?.data && !row.data.deleted ? row.data : null;
@@ -99,6 +118,11 @@ async function manageStudents(request, store, user) {
     if (!create && (!active || input.id !== active.id)) return reply({error:'Aluno não encontrado. Atualize a lista.'}, 404);
     if (action === 'delete') {
       if (await store.write(key, {deleted:true}, row.etag)) return reply({ok:true});
+      continue;
+    }
+    if (assigning) {
+      const student = {...active, lessonIds:input.lessonIds === null ? null : [...new Set(input.lessonIds)]};
+      if (await store.write(key, student, row.etag)) return reply({student:publicStudent(student)});
       continue;
     }
     const student = {
@@ -146,30 +170,39 @@ async function changePassword(input, user, store, secret) {
   return issueSession({...student, role:'student'}, secret);
 }
 
-async function progress(request, user, store, publishedIds) {
+async function progress(request, user, store, course) {
   if (user?.role !== 'student' || user.student.temporary) return reply({error:'Entre como aluno para acessar o progresso.'}, 403);
-  if (request.method === 'GET') return reply({completed:user.student.completed});
+  const accessibleIds = async student => {
+    const {course:lessons} = await readCourse(request, course, {...user, lessonIds:student.lessonIds ?? null});
+    return new Set(lessons.flatMap(lesson => lesson.materials.map(item => item.id)));
+  };
+  if (request.method === 'GET') {
+    const ids = await accessibleIds(user.student);
+    return reply({completed:user.student.completed.filter(id => ids.has(id))});
+  }
   if (request.method !== 'POST') return reply({error:'Método inválido.'}, 405);
   const input = await request.json().catch(() => null);
   if (typeof input?.materialId !== 'string' || typeof input.completed !== 'boolean') {
     return reply({error:'Informe o material e o estado da conclusão.'}, 400);
   }
-  if (!(await publishedIds()).has(input.materialId)) return reply({error:'Material indisponível.'}, 404);
   const key = accountKey(user.student.username);
   for (let retry = 0; retry < 8; retry++) {
     const row = retry ? await store.read(key) : user.row;
     if (row?.data.revision !== user.student.revision) return reply({error:'O acesso foi alterado. Entre novamente.'}, 401);
+    const ids = await accessibleIds(row.data);
+    if (!ids.has(input.materialId)) return reply({error:'Material indisponível.'}, 404);
+    const visibleProgress = items => [...items].filter(id => ids.has(id));
     const completed = new Set(row.data.completed);
-    if (input.completed === completed.has(input.materialId)) return reply({completed:[...completed]});
+    if (input.completed === completed.has(input.materialId)) return reply({completed:visibleProgress(completed)});
     if (input.completed) completed.add(input.materialId);
     else completed.delete(input.materialId);
     const next = {...row.data, completed:[...completed]};
-    if (await store.write(key, next, row.etag)) return reply({completed:next.completed});
+    if (await store.write(key, next, row.etag)) return reply({completed:visibleProgress(next.completed)});
   }
   return reply({error:'O progresso não foi salvo. Tente novamente.'}, 409);
 }
 
-export async function handleMusicRequest(request, {env, ip, store, course, publishedIds}) {
+export async function handleMusicRequest(request, {env, ip, store, course}) {
   const url = new URL(request.url);
   if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return reply({error:'Origem inválida.'}, 403);
   const {DEV_PASSWORD, SESSION_SECRET} = env;
@@ -189,8 +222,8 @@ export async function handleMusicRequest(request, {env, ip, store, course, publi
     if (url.pathname === '/api/session' && request.method === 'GET') {
       return user ? reply({role:user.role, temporary:user.student?.temporary ?? false}) : reply({error:'Entre para continuar.'}, 401);
     }
-    if (url.pathname === '/api/students') return await manageStudents(request, store, user);
-    if (url.pathname === '/api/progress') return await progress(request, user, store, publishedIds);
+    if (url.pathname === '/api/students') return await manageStudents(request, store, user, course);
+    if (url.pathname === '/api/progress') return await progress(request, user, store, course);
     if (url.pathname === '/api/course') {
       if (user?.student?.temporary) return reply({error:'Troque a senha temporária para acessar a trilha.'}, 403);
       return await course(request, user);

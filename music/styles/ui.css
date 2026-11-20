@@ -244,21 +244,3 @@
   transform: translate(-50%, 0);
   opacity: 1;
 }
-
-.modal-backdrop.ui-modal-backdrop {
-  background: var(--color-scrim);
-  padding: var(--space-6);
-}
-
-.modal-dialog.ui-modal-dialog {
-  border-color: var(--color-border);
-  border-radius: var(--radius-large);
-  background: var(--color-surface-elevated);
-  padding: var(--space-4);
-  box-shadow: var(--shadow-high);
-}
-
-.modal-dialog.ui-modal-dialog:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
-}

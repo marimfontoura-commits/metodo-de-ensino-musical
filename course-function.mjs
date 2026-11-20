@@ -33,13 +33,6 @@ export default function handler(request, context) {
   };
   return handleMusicRequest(request, {
     env:process.env, ip:context?.ip ?? 'local', store:openStore('music-students'),
-    course:(incoming, user) => handleCourse(incoming, user, courseStore),
-    async publishedIds() {
-      const response = await handleCourse(new Request(new URL('/api/course', request.url)),
-        {id:'progress', email:'Aluno', roles:[]}, courseStore);
-      if (!response.ok) throw new Error('Trilha indisponível');
-      const {course} = await response.json();
-      return new Set(course.flatMap(lesson => lesson.materials.map(item => item.id)));
-    }
+    course:(incoming, user) => handleCourse(incoming, user, courseStore)
   });
 }

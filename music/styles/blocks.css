@@ -300,41 +300,6 @@
   overflow: hidden;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(43, 34, 20, 0.42);
-  display: grid;
-  place-items: center;
-  z-index: 1000;
-  padding: 24px;
-}
-
-.modal-dialog {
-  width: min(100%, 480px);
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  overflow-x: hidden;
-  border: 1px solid #e7dbc4;
-  border-radius: 14px;
-  background: #ffffff;
-  padding: 12px;
-  box-shadow: 0 12px 40px rgba(47, 37, 24, 0.18);
-}
-
-.quiz-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.quiz-modal-title {
-  margin: 0;
-  font-size: 16px;
-  color: #2f2518;
-}
-
 .quiz-inline-image-panel {
   margin-top: 10px;
   border: 1px solid #e7dbc4;
@@ -589,10 +554,6 @@
 
 .book-image.rounded {
   border-radius: 16px;
-}
-
-.modal-dialog-wide {
-  width: min(100%, 1040px);
 }
 
 .book-image.fit-cover {

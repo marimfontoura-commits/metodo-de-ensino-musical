@@ -18,7 +18,7 @@
 <div class="actions"><button type="submit" class="primary">Salvar e abrir a trilha</button><button type="button" id="first-access-exit">Sair</button></div>
 </form>
 </section><dialog id="students-panel" class="material-preview" aria-labelledby="students-title">
-<div class="lesson-toolbar"><h2 id="students-title">Alunos</h2><form method="dialog"><button>Fechar</button></form></div>
+<div class="lesson-toolbar"><h2 id="students-title">Alunos</h2></div>
 <form id="student-form">
 <h3>Novo aluno</h3>
 <label>Nome <input id="student-name" maxlength="100" autocomplete="off" required></label>
@@ -33,6 +33,12 @@
 <p class="muted">A senha anterior e as sessões abertas perdem acesso. O progresso é preservado.</p>
 <div class="actions"><button type="submit" class="primary">Redefinir senha</button><button type="button" id="student-reset-cancel">Cancelar</button></div>
 </form>
+<form id="student-lessons-form" class="card" hidden>
+<h3 id="student-lessons-title">Aulas disponíveis</h3>
+<label class="lesson-access-option"><input id="student-all-lessons" type="checkbox"> Liberar todas as aulas, inclusive as futuras</label>
+<fieldset id="student-lesson-options"><legend>Selecione as aulas</legend><div id="student-lesson-list"></div></fieldset>
+<div class="actions"><button type="submit" class="primary">Salvar aulas</button><button type="button" id="student-lessons-cancel">Cancelar</button></div>
+</form>
 <p id="students-message" role="status"></p>
 <section id="student-credentials" class="card" aria-labelledby="credentials-title" hidden>
 <h3 id="credentials-title">Dados de acesso</h3>
@@ -41,7 +47,7 @@
 </section>
 <h3>Alunos cadastrados</h3>
 <ul id="student-list" class="lesson-module-list"></ul>
-</dialog><div class="layout"><aside id="nav" aria-label="Trilha de aulas"></aside><main id="main"></main></div><dialog id="panel"><form method="dialog"><button aria-label="Fechar ferramentas">Fechar</button></form><h2>Ferramentas</h2></dialog><dialog id="lesson-dialog" aria-labelledby="lesson-dialog-title">
+</dialog><div class="layout"><aside id="nav" aria-label="Trilha de aulas"></aside><main id="main"></main></div><dialog id="panel"><h2>Ferramentas</h2></dialog><dialog id="lesson-dialog" aria-labelledby="lesson-dialog-title">
 <form id="lesson-form">
 <h2 id="lesson-dialog-title">Nova aula</h2>
 <label for="lesson-title">Título da aula</label>

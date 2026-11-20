@@ -20,4 +20,6 @@ Configure `DEV_PASSWORD` e `SESSION_SECRET` no ambiente de produção. Use uma c
 
 O professor cria as contas em **Alunos**, escolhe o usuário e a senha inicial e entrega os dados de acesso. A senha inicial vale por sete dias. O aluno escolhe a senha definitiva no primeiro acesso e pode acompanhar as conclusões em **Meu progresso**. **Redefinir senha** preserva as conclusões e encerra as sessões abertas. **Excluir aluno** revoga o acesso e apaga o progresso da conta após confirmação. Um usuário recriado começa com progresso zerado.
 
+Em **Alunos → Selecionar aulas**, o professor pode liberar todas as aulas atuais e futuras ou escolher uma lista por estudante. A seleção usa o ID de cada aula. A trilha mostra apenas as aulas liberadas com materiais publicados, numeradas a partir de 1 na ordem do curso. A restrição vale também para o progresso, e as conclusões reaparecem se a aula for liberada de novo.
+
 Os materiais continuam no Netlify Blobs, no namespace `music-course`. As contas e o progresso são armazenados em `music-students`.

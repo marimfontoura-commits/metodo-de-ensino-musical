@@ -62,11 +62,7 @@ export function QuizResourceSlot({
         <button type="button" className="ghost-button" onClick={() => setIsPickerOpen(true)}>
           {emptyButtonLabel}
         </button>
-        <ModalDialog isOpen={isPickerOpen} title={`Adicionar recurso em ${label}`} onClose={() => setIsPickerOpen(false)}>
-          <div className="quiz-modal-header">
-            <h3 className="quiz-modal-title">{pickerTitle}</h3>
-            <button type="button" className="ghost-button" onClick={() => setIsPickerOpen(false)}>Fechar</button>
-          </div>
+        <ModalDialog isOpen={isPickerOpen} title={pickerTitle} onClose={() => setIsPickerOpen(false)}>
           <div className="quiz-resource-picker" role="list" aria-label="Tipos de recurso">
             {attachableOptions.map((option) => (
               <button
@@ -99,10 +95,6 @@ export function QuizResourceSlot({
         onClose={() => setEditingBlock(null)}
         size={latestEditingBlock ? getAttachmentEditorSize(latestEditingBlock) : 'default'}
       >
-        <div className="quiz-modal-header">
-          <h3 className="quiz-modal-title">Editar recurso</h3>
-          <button type="button" className="ghost-button" onClick={() => setEditingBlock(null)}>Fechar</button>
-        </div>
         {latestEditingBlock ? renderAttachmentEditor(latestEditingBlock, updateResource) : null}
       </ModalDialog>
     </div>
