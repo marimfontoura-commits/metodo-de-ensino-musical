@@ -1,75 +1,15 @@
-# React + TypeScript + Vite
+# Método de Ensino Musical
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A plataforma usa a estrutura de aulas, módulos e publicação do Desafio de Design. O editor oferece blocos nativos de Piano, Pauta musical e Questão musical. A trilha inicial inclui a aula Ritmo e o módulo Pulso e compasso.
 
-Currently, two official plugins are available:
+## Prévia local
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Execute `npm ci` e `npm run preview`. Abra o arquivo `previa-metodo-musical.html` gerado na pasta acima da raiz do projeto. Use **Editar trilha** para testar a autoria. Na prévia, o conteúdo e o progresso são salvos no navegador atual.
 
-## React Compiler
+## Netlify
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Execute `npm run build` para gerar o front-end em `public/` e a função em `functions/`. O arquivo `netlify.toml` configura a publicação.
 
-## Expanding the ESLint configuration
+Configure `DEV_PASSWORD`, `STUDENT_PASSWORD` e `SESSION_SECRET` no ambiente do Netlify. Use senhas distintas e uma chave aleatória de pelo menos 32 caracteres. O ambiente publicado salva os cursos no Netlify Blobs, no namespace `music-course`.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+No perfil Professor, abra uma aula e um módulo para adicionar os blocos. Registre uma descrição para salvar o rascunho. Use o botão de publicação para disponibilizar a versão aos alunos.

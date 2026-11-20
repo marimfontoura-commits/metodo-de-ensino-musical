@@ -1,13 +1,17 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>livro-musica-editor</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Método de Ensino Musical</title><link rel="stylesheet" href="music.css"><link rel="stylesheet" href="style.css"><script type="module" src="auth.js"></script></head>
+<body data-auth="loading"><header><a href="./" class="brand"><span>♫</span> Método de Ensino Musical</a><div><button id="logout" hidden>Sair</button> <button id="tools">Ferramentas</button> <button id="new-lesson" class="primary" hidden>Nova aula</button> <button id="mode" hidden>Editar trilha</button></div></header><section id="account" class="account" aria-labelledby="account-title">
+<h1 id="account-title">Entrar na trilha</h1>
+<p id="login-message" role="status"></p>
+<form id="login-form">
+<label>Perfil <select id="login-role"><option value="estudante">Aluno</option><option value="dev">Professor</option></select></label>
+<label>Senha <input id="login-password" type="password" required autocomplete="current-password"></label>
+<button class="primary" type="submit">Entrar</button>
+</form>
+</section><div class="layout"><aside id="nav" aria-label="Trilha de aulas"></aside><main id="main"></main></div><dialog id="panel"><form method="dialog"><button aria-label="Fechar ferramentas">Fechar</button></form><h2>Ferramentas</h2></dialog><dialog id="lesson-dialog" aria-labelledby="lesson-dialog-title">
+<form id="lesson-form">
+<h2 id="lesson-dialog-title">Nova aula</h2>
+<label for="lesson-title">Título da aula</label>
+<input id="lesson-title" name="title" required autofocus>
+<div class="actions"><button type="button" id="cancel-lesson">Cancelar</button><button class="primary" type="submit">Criar aula</button></div>
+</form>
+</dialog><div id="status" role="status"></div></body></html>
