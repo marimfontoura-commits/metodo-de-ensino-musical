@@ -15,7 +15,8 @@ let writing = false;
 let readingListeners = new AbortController();
 let draftBase = 0;
 let changeNote = '';
-let completed = load('music-progress-v1', []);
+const studentAccount = document.body.dataset.role === 'student';
+let completed = document.body.dataset.role ? [] : load('music-progress-v1', []);
 let selected = load('music-selection-v1', 'pulso-e-compasso');
 let editing = false;
 let editorLessonId = null;
@@ -957,23 +958,45 @@ function render() {
   el('h1', main, activeMaterial.title).tabIndex = -1;
   showReadingEstimate(main, activeMaterial);
   activeMaterial.blocks.forEach(block => renderBlock(main, block));
-  const completion = el('div', main, null, 'material-completion');
-  const done = completed.includes(selected);
-  const completionButton = button(completion, done ? 'Desmarcar conclusão' : 'Marcar material como concluído', () => {
-    const next = done ? completed.filter(id => id !== selected) : [...completed, selected];
-    if (!save('music-progress-v1', next)) return;
-    completed = next;
-    render();
-    main.querySelector('.material-completion button').focus();
-    const lessonFinished = !done && activeLesson.materials
-      .filter(item => item.published)
-      .every(item => completed.includes(item.id));
-    announce(done ? 'Conclusão desmarcada.' : lessonFinished
-      ? 'Aula concluída! Você ganhou uma insígnia na trilha.'
-      : 'Material concluído.');
-  }, done ? '' : 'primary');
-  completionButton.setAttribute('aria-pressed', String(done));
-  if (done) el('span', completion, '✓ Material concluído', 'eyebrow');
+  if (document.body.dataset.role !== 'dev') {
+    const completion = el('div', main, null, 'material-completion');
+    const done = completed.includes(selected);
+    const completionButton = button(completion, done ? 'Desmarcar conclusão' : 'Marcar material como concluído', async () => {
+      const id = selected;
+      completionButton.disabled = true;
+      try {
+        if (studentAccount) {
+          const response = await fetch('/api/progress', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({materialId:id, completed:!done})
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error);
+          completed = data.completed;
+        } else {
+          const next = done ? completed.filter(item => item !== id) : [...completed, id];
+          if (!save('music-progress-v1', next)) return;
+          completed = next;
+        }
+      } catch (error) {
+        announce(error.message || 'Não foi possível salvar o progresso.', true);
+        return;
+      } finally {
+        completionButton.disabled = false;
+      }
+      const keepFocus = document.activeElement === completionButton || selected === id;
+      render();
+      if (keepFocus) main.querySelector('.material-completion button')?.focus();
+      const lessonFinished = !done && activeLesson.materials
+        .filter(item => item.published)
+        .every(item => completed.includes(item.id));
+      announce(done ? 'Conclusão desmarcada.' : lessonFinished
+        ? 'Aula concluída! Você ganhou uma insígnia na trilha.'
+        : 'Material concluído.');
+    }, done ? '' : 'primary');
+    completionButton.setAttribute('aria-pressed', String(done));
+    if (done) el('span', completion, '✓ Material concluído', 'eyebrow');
+  }
 
   const materials = activeLesson.materials.filter(item => item.published);
   const position = materials.indexOf(activeMaterial);
@@ -1035,7 +1058,12 @@ window.addEventListener('popstate', () => {
 });
 document.querySelector('#tools').onclick = openTools;
 el('p', main, 'Carregando aulas…');
-requestCourse().then(() => {
+const loadProgress = studentAccount ? fetch('/api/progress').then(async response => {
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  completed = data.completed;
+}) : Promise.resolve();
+Promise.all([requestCourse(), loadProgress]).then(() => {
   readRoute();
   render();
 }).catch(error => {

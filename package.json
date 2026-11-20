@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "preview": "node preview-build.mjs"
+    "preview": "node preview-build.mjs",
+    "preview:accounts": "npm run build && node preview-server.mjs",
+    "test": "node --test accounts.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

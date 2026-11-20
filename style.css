@@ -42,7 +42,7 @@ footer .advance{margin-inline-start:auto}
 .version-row button{display:block;margin-top:8px}
 .account{width:min(450px,calc(100% - 40px));margin:8vh auto}
 .account button{margin-top:12px}
-[hidden],body:not([data-auth=login]) .account,body:not([data-auth=app]) .layout,body:not([data-auth=app]) header > div{display:none!important}
+[hidden],body:not([data-auth=login]) #account,body:not([data-auth=app]) .layout,body:not([data-auth=app]) header > div{display:none!important}
 
 fieldset.card {
   min-inline-size: 0;
@@ -263,3 +263,9 @@ body > header button:focus-visible, body > header a:focus-visible { outline-colo
   body > header > div { display:flex; gap:4px; flex-wrap:wrap; }
   body > header button[hidden] { display:none; }
 }
+
+#students-panel .lesson-toolbar h2 { margin-block:0; }
+#student-list { display:grid; gap:10px; padding:0; list-style:none; }
+#student-list li { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;
+  padding:12px; border:1px solid var(--line); border-radius:9px; }
+#credential-text { min-height:120px; }

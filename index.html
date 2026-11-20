@@ -1,13 +1,39 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Método de Ensino Musical</title><link rel="stylesheet" href="music.css"><link rel="stylesheet" href="style.css"><script type="module" src="auth.js"></script></head>
-<body data-auth="loading"><header><a href="./" class="brand"><span>♫</span> Método de Ensino Musical</a><div><button id="logout" hidden>Sair</button> <button id="tools">Ferramentas</button> <button id="new-lesson" class="primary" hidden>Nova aula</button> <button id="mode" hidden>Editar trilha</button></div></header><section id="account" class="account" aria-labelledby="account-title">
+<body data-auth="loading"><header><a href="./" class="brand"><span>♫</span> Método de Ensino Musical</a><div><button id="students" hidden>Alunos</button> <button id="logout" hidden>Sair</button> <button id="tools">Ferramentas</button> <button id="new-lesson" class="primary" hidden>Nova aula</button> <button id="mode" hidden>Editar trilha</button></div></header><section id="account" class="account" aria-labelledby="account-title">
 <h1 id="account-title">Entrar na trilha</h1>
 <p id="login-message" role="status"></p>
 <form id="login-form">
 <label>Perfil <select id="login-role"><option value="estudante">Aluno</option><option value="dev">Professor</option></select></label>
-<label>Senha <input id="login-password" type="password" required autocomplete="current-password"></label>
+<label id="login-user-field">Usuário <input id="login-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label>Senha <input maxlength="1024" id="login-password" type="password" required autocomplete="current-password"></label>
 <button class="primary" type="submit">Entrar</button>
 </form>
-</section><div class="layout"><aside id="nav" aria-label="Trilha de aulas"></aside><main id="main"></main></div><dialog id="panel"><form method="dialog"><button aria-label="Fechar ferramentas">Fechar</button></form><h2>Ferramentas</h2></dialog><dialog id="lesson-dialog" aria-labelledby="lesson-dialog-title">
+</section><section id="first-access" class="account" aria-labelledby="first-access-title" hidden>
+<h1 id="first-access-title">Crie sua senha</h1>
+<p>Troque sua senha temporária. Escolha uma senha de pelo menos 12 caracteres para continuar.</p>
+<form id="first-access-form">
+<label>Nova senha <input id="new-password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+<label>Confirme a nova senha <input id="confirm-password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+<p id="first-access-message" role="status"></p>
+<div class="actions"><button type="submit" class="primary">Salvar e abrir a trilha</button><button type="button" id="first-access-exit">Sair</button></div>
+</form>
+</section><dialog id="students-panel" class="material-preview" aria-labelledby="students-title">
+<div class="lesson-toolbar"><h2 id="students-title">Alunos</h2><form method="dialog"><button>Fechar</button></form></div>
+<form id="student-form">
+<h3>Novo aluno</h3>
+<label>Nome <input id="student-name" maxlength="100" autocomplete="off" required></label>
+<label>Nome de usuário <input id="student-username" minlength="3" maxlength="32" autocapitalize="none" spellcheck="false" autocomplete="off" required></label>
+<button class="primary" type="submit">Criar acesso</button>
+</form>
+<p id="students-message" role="status"></p>
+<section id="student-credentials" class="card" aria-labelledby="credentials-title" hidden>
+<h3 id="credentials-title">Dados de acesso</h3>
+<label>Copie e entregue ao aluno <textarea id="credential-text" readonly></textarea></label>
+<p>A senha temporária expira em 7 dias e é trocada no primeiro acesso.</p>
+</section>
+<h3>Alunos cadastrados</h3>
+<ul id="student-list" class="lesson-module-list"></ul>
+</dialog><div class="layout"><aside id="nav" aria-label="Trilha de aulas"></aside><main id="main"></main></div><dialog id="panel"><form method="dialog"><button aria-label="Fechar ferramentas">Fechar</button></form><h2>Ferramentas</h2></dialog><dialog id="lesson-dialog" aria-labelledby="lesson-dialog-title">
 <form id="lesson-form">
 <h2 id="lesson-dialog-title">Nova aula</h2>
 <label for="lesson-title">Título da aula</label>
