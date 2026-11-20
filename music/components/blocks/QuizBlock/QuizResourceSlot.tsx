@@ -17,7 +17,6 @@ interface QuizResourceSlotProps {
   getAttachmentEditorSize: (block: BookBlock) => QuizAttachmentEditorSize
   onCreate: (type: string, target: QuizAttachmentTarget) => BookBlock | null
   onUpdate: (blockId: string, next: BookBlock) => void
-  onMoveToRoot: (blockId: string, quizBlockId: string) => void
 }
 
 export function QuizResourceSlot({
@@ -33,7 +32,6 @@ export function QuizResourceSlot({
   getAttachmentEditorSize,
   onCreate,
   onUpdate,
-  onMoveToRoot,
 }: QuizResourceSlotProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const [editingBlock, setEditingBlock] = useState<BookBlock | null>(null)
@@ -93,13 +91,6 @@ export function QuizResourceSlot({
       <div className="quiz-resource-actions">
         <button type="button" className="ghost-button" onClick={() => setEditingBlock(attachedBlock)}>
           Editar
-        </button>
-        <button
-          type="button"
-          className="ghost-button"
-          onClick={() => onMoveToRoot(attachedBlock.id, target.quizBlockId)}
-        >
-          Colocar no livro
         </button>
       </div>
       <ModalDialog

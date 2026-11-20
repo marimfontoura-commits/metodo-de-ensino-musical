@@ -22,12 +22,17 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   }
   const login = (username, password) => call('session',{role:'estudante',username,password});
   const teacher = session(await call('session',{role:'dev',password:extras.env.DEV_PASSWORD}));
-  const create = (username, name) => call('students',{action:'create',username,name},teacher);
-  const ana = await create('Ana.Silva','Ana Silva');
+  const create = (username, name, password = 'senha inicial de teste') => call('students',{action:'create',username,name,password},teacher);
+  const anaTemporary = 'frase inicial da Ana';
+  assert.equal((await create('ana.silva','Ana Silva','curta')).status,400);
+  const ana = await create('Ana.Silva','Ana Silva',anaTemporary);
   assert.equal(ana.status,201);
-  const {password:anaTemporary} = await ana.json();
+  const anaCreated = await ana.json();
+  const {student:{id:anaId}} = anaCreated;
+  assert.equal(anaCreated.password,undefined);
   assert.equal((await create('ana.silva','Outra Ana')).status,409);
-  const {password:leoTemporary} = await (await create('leo','Leo')).json();
+  const leoTemporary = 'frase inicial do Leo';
+  assert.equal((await create('leo','Leo',leoTemporary)).status,201);
   const listed = await (await call('students',null,teacher)).json();
   assert.equal(listed.students.length,2);
   assert.ok(!JSON.stringify(listed).includes(anaTemporary));
@@ -56,8 +61,9 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   const anaProgress = await (await call('progress',null,otherBrowser)).json();
   assert.deepEqual(new Set(anaProgress.completed),new Set(['pulso','pausa']));
 
-  const reset = await call('students',{action:'reset',username:'ana.silva'},teacher);
-  const {password:replacement} = await reset.json();
+  const replacement = 'nova senha inicial de Ana';
+  const reset = await call('students',{action:'reset',username:'ana.silva',id:anaId,password:replacement},teacher);
+  assert.equal(reset.status,200);
   assert.equal((await call('session',null,otherBrowser)).status,401);
   assert.equal((await login('ana.silva',anaPassword)).status,401);
   const resetSession = session(await login('ana.silva',replacement));
@@ -65,6 +71,20 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   assert.deepEqual(new Set((await (await call('progress',null,renewed)).json()).completed),new Set(['pulso','pausa']));
   const undo = await call('progress',{materialId:'pausa',completed:false},renewed);
   assert.deepEqual(await undo.json(),{completed:['pulso']});
+
+  const deleteAna = {action:'delete',username:'ana.silva',id:anaId};
+  assert.equal((await call('students',deleteAna,leoActive)).status,403);
+  assert.equal((await call('students',deleteAna,teacher)).status,200);
+  assert.equal((await call('session',null,renewed)).status,401);
+  assert.equal((await login('ana.silva','minha nova senha pessoal')).status,401);
+  assert.deepEqual((await (await call('students',null,teacher)).json()).students.map(student => student.username),['leo']);
+  const recreated = await create('ana.silva','Ana Silva');
+  const {student:recreatedStudent} = await recreated.json();
+  assert.notEqual(recreatedStudent.id,anaId);
+  assert.equal((await call('students',deleteAna,teacher)).status,404);
+  const newAna = session(await login('ana.silva','senha inicial de teste'));
+  const newAnaActive = session(await finish(newAna,'nova conta sem progresso'));
+  assert.deepEqual(await (await call('progress',null,newAnaActive)).json(),{completed:[]});
 
   for (let i = 0; i < 8; i++) assert.equal((await login('inexistente','senha errada')).status,401);
   assert.equal((await login('inexistente','senha errada')).status,429);

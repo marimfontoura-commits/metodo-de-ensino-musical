@@ -1,5 +1,5 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Método de Ensino Musical</title><link rel="stylesheet" href="music.css"><link rel="stylesheet" href="style.css"><script type="module" src="auth.js"></script></head>
-<body data-auth="loading"><header><a href="./" class="brand"><span>♫</span> Método de Ensino Musical</a><div><button id="students" hidden>Alunos</button> <button id="logout" hidden>Sair</button> <button id="tools">Ferramentas</button> <button id="new-lesson" class="primary" hidden>Nova aula</button> <button id="mode" hidden>Editar trilha</button></div></header><section id="account" class="account" aria-labelledby="account-title">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Método Rosa Maria - Teoria Musical</title><link rel="stylesheet" href="music.css"><link rel="stylesheet" href="style.css"><script type="module" src="auth.js"></script></head>
+<body data-auth="loading"><header><a href="./" class="brand"><span>♫</span> Método Rosa Maria - Teoria Musical</a><div><button id="my-progress" hidden>Meu progresso</button> <button id="students" hidden>Alunos</button> <button id="logout" hidden>Sair</button> <button id="tools">Ferramentas</button> <button id="new-lesson" class="primary" hidden>Nova aula</button> <button id="mode" hidden>Editar trilha</button></div></header><section id="account" class="account" aria-labelledby="account-title">
 <h1 id="account-title">Entrar na trilha</h1>
 <p id="login-message" role="status"></p>
 <form id="login-form">
@@ -22,8 +22,16 @@
 <form id="student-form">
 <h3>Novo aluno</h3>
 <label>Nome <input id="student-name" maxlength="100" autocomplete="off" required></label>
-<label>Nome de usuário <input id="student-username" minlength="3" maxlength="32" autocapitalize="none" spellcheck="false" autocomplete="off" required></label>
+<label>Usuário de acesso <input id="student-username" name="studentUsername" minlength="3" maxlength="32" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="ex. ana.silva" required></label>
+<label>Senha inicial <input id="student-password" name="studentInitialPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<p class="muted">Escolha uma senha com pelo menos 12 caracteres. O aluno vai trocá-la no primeiro acesso.</p>
 <button class="primary" type="submit">Criar acesso</button>
+</form>
+<form id="student-reset-form" class="card" hidden>
+<h3 id="student-reset-title">Redefinir senha</h3>
+<label>Nova senha inicial <input id="student-reset-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<p class="muted">A senha anterior e as sessões abertas perdem acesso. O progresso é preservado.</p>
+<div class="actions"><button type="submit" class="primary">Redefinir senha</button><button type="button" id="student-reset-cancel">Cancelar</button></div>
 </form>
 <p id="students-message" role="status"></p>
 <section id="student-credentials" class="card" aria-labelledby="credentials-title" hidden>

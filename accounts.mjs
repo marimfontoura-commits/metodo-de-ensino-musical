@@ -6,6 +6,7 @@ const scryptOptions = {N:32768, r:8, p:3, maxmem:48 * 1024 * 1024};
 const hour = 3600;
 const cookieName = '__Host-music-session';
 const usernameOf = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+const validPassword = value => typeof value === 'string' && value.length >= 12 && value.length <= 128 && Boolean(value.trim());
 const validUsername = value => /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value);
 const accountKey = username => 'student/' + username;
 const sign = (value, secret) => createHmac('sha256', secret).update(value).digest('base64url');
@@ -50,7 +51,7 @@ async function authenticate(request, secret, store) {
   if (data.role !== 'student' || !validUsername(data.username)) return null;
   const row = await store.read(accountKey(data.username));
   const student = row?.data;
-  if (!student || student.id !== data.id || student.revision !== data.revision ||
+  if (!student || student.deleted || student.id !== data.id || student.revision !== data.revision ||
       (student.temporary && student.temporaryUntil <= Date.now())) return null;
   return {role:'student', id:student.id, email:student.name, roles:[], student, row};
 }
@@ -69,36 +70,42 @@ async function reserveAttempt(store, key, limit) {
 }
 
 function publicStudent(student) {
-  return {name:student.name, username:student.username, temporary:student.temporary,
+  return {id:student.id, name:student.name, username:student.username, temporary:student.temporary,
     temporaryExpired:student.temporary && student.temporaryUntil <= Date.now()};
 }
 
 async function manageStudents(request, store, user) {
   if (user?.role !== 'dev') return reply({error:'Acesso exclusivo de professor.'}, 403);
   if (request.method === 'GET') {
-    const students = (await store.list('student/')).map(publicStudent);
+    const students = (await store.list('student/')).filter(student => !student.deleted).map(publicStudent);
     return reply({students:students.sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'))});
   }
   if (request.method !== 'POST') return reply({error:'Método inválido.'}, 405);
   const input = await request.json().catch(() => null);
   const username = usernameOf(input?.username);
   if (!validUsername(username)) return reply({error:'Use de 3 a 32 caracteres no usuário: letras sem acento, números, ponto, hífen ou sublinhado.'}, 400);
-  const create = input?.action === 'create';
-  if (!create && input?.action !== 'reset') return reply({error:'Operação inválida.'}, 400);
+  const action = input.action;
+  if (!['create','reset','delete'].includes(action)) return reply({error:'Operação inválida.'}, 400);
+  const create = action === 'create';
+  const key = accountKey(username);
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (create && (!name || name.length > 100)) return reply({error:'Informe um nome de até 100 caracteres.'}, 400);
-  const key = accountKey(username);
-  const password = randomBytes(12).toString('base64url');
-  const credential = await passwordRecord(password);
+  if (action !== 'delete' && !validPassword(input.password)) return reply({error:'Informe uma senha inicial de 12 a 128 caracteres.'}, 400);
+  const credential = action === 'delete' ? null : await passwordRecord(input.password);
   for (let retry = 0; retry < 8; retry++) {
     const row = await store.read(key);
-    if (create && row) return reply({error:'Esse nome de usuário já está em uso.'}, 409);
-    if (!create && !row) return reply({error:'Aluno não encontrado.'}, 404);
+    const active = row?.data && !row.data.deleted ? row.data : null;
+    if (create && active) return reply({error:'Esse nome de usuário já está em uso.'}, 409);
+    if (!create && (!active || input.id !== active.id)) return reply({error:'Aluno não encontrado. Atualize a lista.'}, 404);
+    if (action === 'delete') {
+      if (await store.write(key, {deleted:true}, row.etag)) return reply({ok:true});
+      continue;
+    }
     const student = {
-      ...(row?.data ?? {id:randomUUID(), name, username, completed:[]}),
+      ...(active ?? {id:randomUUID(), name, username, completed:[]}),
       ...credential, revision:randomUUID(), temporary:true, temporaryUntil:Date.now() + 7 * 24 * hour * 1000
     };
-    if (await store.write(key, student, row?.etag)) return reply({student:publicStudent(student), password}, create ? 201 : 200);
+    if (await store.write(key, student, row?.etag)) return reply({student:publicStudent(student)}, create ? 201 : 200);
   }
   return reply({error:'A alteração não foi salva. Tente novamente.'}, 409);
 }
@@ -119,14 +126,14 @@ async function login(store, secret, teacherPassword, ip, input) {
   if (role === 'dev') return equal(password, teacherPassword) ? issueSession({role:'dev'}, secret) : denied();
   const student = (await store.read(accountKey(username)))?.data;
   const {hash} = await passwordRecord(password, student?.salt ?? 'sem-registro');
-  if (!student || !equal(hash, student.hash) || (student.temporary && student.temporaryUntil <= Date.now())) return denied();
+  if (!student || student.deleted || !equal(hash, student.hash) || (student.temporary && student.temporaryUntil <= Date.now())) return denied();
   return issueSession({...student, role:'student'}, secret);
 }
 
 async function changePassword(input, user, store, secret) {
   if (user?.role !== 'student' || !user.student.temporary) return reply({error:'Entre com a senha temporária.'}, 403);
   const password = input?.password;
-  if (typeof password !== 'string' || password.length < 12 || password.length > 128 || !password.trim()) {
+  if (!validPassword(password)) {
     return reply({error:'Escolha uma senha de 12 a 128 caracteres.'}, 400);
   }
   const {hash} = await passwordRecord(password, user.student.salt);

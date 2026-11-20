@@ -541,10 +541,7 @@ function renderEditor(lesson, material) {
       render();
     };
     if (isMusicType(block.type)) {
-      mountMusic(el('div', card), block, detached => {
-        draft.blocks.splice(draft.blocks.indexOf(block) + 1, 0, detached);
-        queueMicrotask(render);
-      });
+      mountMusic(el('div', card), block, true);
     } else if (block.type === 'Divisor') {
       el('hr', card, null, 'content-divider');
     } else if (block.type === 'Texto') {
@@ -796,6 +793,8 @@ function renderOverview(published, count, percentage) {
   const heading = el('h1', main, 'Aulas');
   heading.tabIndex = -1;
   const progress = el('section', main, null, 'course-progress');
+  progress.id = 'course-progress';
+  progress.tabIndex = -1;
   el('strong', progress, 'Seu progresso · ' + percentage + '%');
   el('p', progress, count + ' de ' + published.length + ' materiais concluídos', 'muted');
   const meter = el('progress', progress);
@@ -1066,6 +1065,14 @@ const loadProgress = studentAccount ? fetch('/api/progress').then(async response
 Promise.all([requestCourse(), loadProgress]).then(() => {
   readRoute();
   render();
+  if (studentAccount) {
+    const progressButton = document.querySelector('#my-progress');
+    progressButton.hidden = false;
+    progressButton.onclick = () => {
+      showOverview();
+      document.querySelector('#course-progress')?.focus();
+    };
+  }
 }).catch(error => {
   main.replaceChildren();
   el('h1', main, 'Trilha indisponível');

@@ -71,6 +71,15 @@ function enableStudentPanel() {
   const credentials = byId('student-credentials');
   const credentialText = byId('credential-text');
   const newStudent = byId('student-form');
+  const resetForm = byId('student-reset-form');
+  const resetPassword = byId('student-reset-password');
+  let resetTarget = null;
+  function cancelReset() {
+    resetTarget = null;
+    resetForm.reset();
+    resetForm.hidden = true;
+  }
+  byId('student-reset-cancel').onclick = cancelReset;
   const clearCredentials = () => { credentials.hidden = true; credentialText.value = ''; };
   const showCredentials = ({student, password}) => {
     if (!panel.open) return;
@@ -94,22 +103,38 @@ function enableStudentPanel() {
       info.textContent = student.username + ' · ' + state;
       label.append(name, info);
       const reset = document.createElement('button');
-      reset.textContent = 'Gerar nova senha';
-      reset.setAttribute('aria-label', 'Gerar nova senha para ' + student.name + ' (' + student.username + ')');
-      reset.onclick = async () => {
-        if (!window.confirm('Gerar uma nova senha para ' + student.name + '? A senha anterior e as sessões abertas perderão acesso.')) return;
-        reset.disabled = true;
+      reset.textContent = 'Redefinir senha';
+      reset.setAttribute('aria-label', 'Redefinir senha de ' + student.name + ' (' + student.username + ')');
+      reset.onclick = () => {
+        cancelReset();
+        clearCredentials();
+        resetTarget = student;
+        byId('student-reset-title').textContent = 'Redefinir senha de ' + student.name;
+        resetForm.hidden = false;
+        resetPassword.focus();
+      };
+      const remove = document.createElement('button');
+      remove.textContent = 'Excluir aluno';
+      remove.className = 'danger-action';
+      remove.setAttribute('aria-label', 'Excluir aluno ' + student.name + ' (' + student.username + ')');
+      remove.onclick = async () => {
+        if (!window.confirm('Excluir a conta de ' + student.name + ' (' + student.username + ')? O acesso e todo o progresso serão apagados.')) return;
         status.textContent = '';
         clearCredentials();
+        cancelReset();
+        remove.disabled = true;
         try {
-          const result = await api('students', {action:'reset', username:student.username});
-          showCredentials(result);
+          await api('students', {action:'delete', username:student.username, id:student.id});
+          row.remove();
           await refresh();
-          status.textContent = 'Nova senha gerada.';
+          status.textContent = 'Conta excluída.';
         } catch (error) { status.textContent = error.message; }
-        finally { reset.disabled = false; }
+        finally { remove.disabled = false; }
       };
-      row.append(label, reset);
+      const actions = document.createElement('div');
+      actions.className = 'student-actions';
+      actions.append(reset, remove);
+      row.append(label, actions);
       list.append(row);
     }
     if (!students.length) {
@@ -120,16 +145,32 @@ function enableStudentPanel() {
   }
 
   submit(newStudent, status, async () => {
+    const password = byId('student-password').value;
     const result = await api('students', {
-      action:'create', name:byId('student-name').value, username:byId('student-username').value
+      action:'create', name:byId('student-name').value, username:byId('student-username').value, password
     });
     newStudent.reset();
-    showCredentials(result);
+    showCredentials({...result, password});
     await refresh();
     status.textContent = 'Acesso criado.';
   });
 
-  panel.addEventListener('close', clearCredentials);
+  submit(resetForm, status, async () => {
+    const target = resetTarget;
+    if (!target) return;
+    const password = resetPassword.value;
+    const result = await api('students', {action:'reset', username:target.username, id:target.id, password});
+    cancelReset();
+    showCredentials({...result, password});
+    await refresh();
+    status.textContent = 'Senha redefinida.';
+  });
+
+  panel.addEventListener('close', () => {
+    clearCredentials();
+    cancelReset();
+    newStudent.reset();
+  });
   const opener = byId('students');
   opener.hidden = false;
   opener.onclick = async () => {

@@ -76,7 +76,6 @@ function castEdit<T extends BookBlock>(
     interactiveResponseBlockOptions?: BlockEditComponentProps['interactiveResponseBlockOptions']
     onCreateQuizAttachment?: BlockEditComponentProps['onCreateQuizAttachment']
     onUpdateQuizAttachment?: BlockEditComponentProps['onUpdateQuizAttachment']
-    onMoveQuizAttachmentToRoot?: BlockEditComponentProps['onMoveQuizAttachmentToRoot']
   }) => ReactElement,
 ): (props: BlockEditComponentProps) => ReactElement {
   return ({
@@ -92,7 +91,6 @@ function castEdit<T extends BookBlock>(
     interactiveResponseBlockOptions,
     onCreateQuizAttachment,
     onUpdateQuizAttachment,
-    onMoveQuizAttachmentToRoot,
   }) => (
     <Component
       block={block as T}
@@ -107,7 +105,6 @@ function castEdit<T extends BookBlock>(
       interactiveResponseBlockOptions={interactiveResponseBlockOptions}
       onCreateQuizAttachment={onCreateQuizAttachment}
       onUpdateQuizAttachment={onUpdateQuizAttachment}
-      onMoveQuizAttachmentToRoot={onMoveQuizAttachmentToRoot}
     />
   )
 }
@@ -317,7 +314,6 @@ interface BlockEditRendererProps {
   onChangeBookTags?: (tags: BookTag[]) => void
   onCreateQuizAttachment?: BlockEditComponentProps['onCreateQuizAttachment']
   onUpdateQuizAttachment?: BlockEditComponentProps['onUpdateQuizAttachment']
-  onMoveQuizAttachmentToRoot?: BlockEditComponentProps['onMoveQuizAttachmentToRoot']
 }
 
 export function createInteractiveResponseBlockByType(type: BlockType): BookBlock {
@@ -434,7 +430,6 @@ export function BlockInlineEditRenderer({
   allBlocks,
   onCreateQuizAttachment,
   onUpdateQuizAttachment,
-  onMoveQuizAttachmentToRoot,
 }: BlockEditRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition || !definition.InlineEditComponent) {
@@ -454,7 +449,6 @@ export function BlockInlineEditRenderer({
       interactiveResponseBlockOptions={getInteractiveResponseBlockOptions()}
       onCreateQuizAttachment={onCreateQuizAttachment}
       onUpdateQuizAttachment={onUpdateQuizAttachment}
-      onMoveQuizAttachmentToRoot={onMoveQuizAttachmentToRoot}
     />
   )
 }

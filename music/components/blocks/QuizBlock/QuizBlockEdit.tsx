@@ -25,7 +25,6 @@ interface QuizBlockEditProps {
   allBlocks?: BookBlock[]
   onCreateQuizAttachment?: (type: string, target: QuizAttachmentTarget) => BookBlock | null
   onUpdateQuizAttachment?: (blockId: string, next: BookBlock) => void
-  onMoveQuizAttachmentToRoot?: (blockId: string, quizBlockId: string) => void
 }
 
 export function QuizBlockEdit({
@@ -39,7 +38,6 @@ export function QuizBlockEdit({
   allBlocks = [],
   onCreateQuizAttachment,
   onUpdateQuizAttachment,
-  onMoveQuizAttachmentToRoot,
 }: QuizBlockEditProps) {
   const content = normalizeQuizContent(block.content)
   const [openMenuOptionId, setOpenMenuOptionId] = useState('')
@@ -151,8 +149,7 @@ export function QuizBlockEdit({
     renderQuizAttachmentEditor &&
     getQuizAttachmentEditorSize &&
     onCreateQuizAttachment &&
-    onUpdateQuizAttachment &&
-    onMoveQuizAttachmentToRoot,
+    onUpdateQuizAttachment,
   )
 
   return (
@@ -180,7 +177,6 @@ export function QuizBlockEdit({
           getAttachmentEditorSize={getQuizAttachmentEditorSize!}
           onCreate={onCreateQuizAttachment!}
           onUpdate={onUpdateQuizAttachment!}
-          onMoveToRoot={onMoveQuizAttachmentToRoot!}
         />
       ) : null}
 
@@ -217,7 +213,6 @@ export function QuizBlockEdit({
                   getAttachmentEditorSize={getQuizAttachmentEditorSize!}
                   onCreate={onCreateQuizAttachment!}
                   onUpdate={onUpdateQuizAttachment!}
-                  onMoveToRoot={onMoveQuizAttachmentToRoot!}
                 />
               ) : null}
 
@@ -354,7 +349,6 @@ export function QuizBlockEdit({
           getAttachmentEditorSize={getQuizAttachmentEditorSize!}
           onCreate={onCreateQuizAttachment!}
           onUpdate={onUpdateQuizAttachment!}
-          onMoveToRoot={onMoveQuizAttachmentToRoot!}
         />
       ) : null}
     </section>

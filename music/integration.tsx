@@ -5,7 +5,7 @@ import {
   createBlockByType, createInteractiveResponseBlockByType,
 } from './components/blocks/registry'
 import { attachBlockToQuizSlot } from './services/bookMutations'
-import { detachBlockFromAllQuizSlots, getQuizAttachedBlockIds } from './components/blocks/quizAttachmentSlots'
+import { getQuizAttachedBlockIds } from './components/blocks/quizAttachmentSlots'
 import type { BookBlock } from './models/book'
 import type { QuizAttachmentTarget } from './components/blocks/types'
 import { musicTypes as types, isMusicType } from '../music-types.mjs'
@@ -33,9 +33,9 @@ new MutationObserver(() => {
   }
 }).observe(document.body, { childList: true, subtree: true })
 
-export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, onDetach?: (block: LessonBlock) => void) {
+export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, editable = false) {
   host.classList.add('music-block')
-  if (!onDetach) host.classList.add('reader-book')
+  if (!editable) host.classList.add('reader-book')
   const root = createRoot(host)
   roots.set(host, root)
 
@@ -47,9 +47,7 @@ export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, onDetach
       lessonBlock.music = (lessonBlock.music ?? []).map(item => item.id === next.id ? next : item)
       if (next.id === block.id) {
         const attachedIds = getQuizAttachedBlockIds(lessonBlock.music)
-        const detached = lessonBlock.music.filter(item => item.id !== block.id && !attachedIds.has(item.id))
         lessonBlock.music = lessonBlock.music.filter(item => item.id === block.id || attachedIds.has(item.id))
-        for (const item of detached) emitDetached(item)
       }
       paint()
     }
@@ -62,21 +60,12 @@ export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, onDetach
       paint()
       return next
     }
-    const detach = (id: string) => {
-      const current = lessonBlock.music ?? []
-      const item = current.find(candidate => candidate.id === id)
-      if (!item || item.id === block.id) return
-      lessonBlock.music = detachBlockFromAllQuizSlots(current, id).filter(candidate => candidate.id !== id)
-      emitDetached(item)
-      paint()
-    }
     const editProps = {
       block, allBlocks, onChange: update,
       onCreateQuizAttachment: createAttachment,
       onUpdateQuizAttachment: (id: string, next: BookBlock) => update({ ...next, id }),
-      onMoveQuizAttachmentToRoot: detach,
     }
-    root.render(onDetach ? (
+    root.render(editable ? (
       <DndContext>
         {block.type !== 'image' && <BlockInlineEditRenderer {...editProps} />}
         <details className="music-settings" open={block.type === 'image' || undefined}>
@@ -85,11 +74,6 @@ export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, onDetach
         </details>
       </DndContext>
     ) : <BlockViewRenderer block={block} allBlocks={allBlocks} />)
-  }
-
-  function emitDetached(item: BookBlock) {
-    const type = Object.keys(types).find(label => types[label] === item.type)
-    if (type) onDetach?.({ type, body: '', music: [item] })
   }
 
   paint()
