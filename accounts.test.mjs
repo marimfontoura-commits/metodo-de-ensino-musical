@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleMusicRequest } from './accounts.mjs';
@@ -110,9 +111,35 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   const hiddenTool = (await (await toolChange('unpublish',revisedTool.revision)).json()).tools[0];
   assert.deepEqual(await studentTools(anaActive),[]);
   assert.ok((await toolChange('delete',hiddenTool.revision)).ok);
+  const sample = process.env.TOOL_HTML_TEST_FILE ? await readFile(process.env.TOOL_HTML_TEST_FILE,'utf8') : '<main>Jogo</main>';
+  const htmlUpload = (body,cookie=teacher) => handleMusicRequest(new Request(origin+'/api/tools?upload=html',{
+    method:'POST',headers:{origin,cookie,'Content-Type':'text/plain; charset=utf-8'},body
+  }),extras);
+  const htmlAtLimit = '<main>' + 'x'.repeat(4_999_987) + '</main>';
+  assert.equal((await htmlUpload(htmlAtLimit,anaActive)).status,403);
+  assert.equal((await htmlUpload(htmlAtLimit+'x')).status,400);
+  assert.equal((await htmlUpload(htmlAtLimit)).status,201);
+  const gameUpload = await htmlUpload(sample);
+  assert.equal(gameUpload.status,201);
+  const {asset:gameAsset} = await gameUpload.json();
+  const game = {...tool,name:'Jogo de notas',body:undefined,asset:gameAsset};
+  const gameSaved = (await (await toolChange('publish',null,game)).json()).tools[0];
+  assert.equal(gameSaved.published.body,undefined);
+  assert.equal(gameSaved.published.html,true);
+  const gamePath = 'tools?resource='+toolId;
+  assert.equal((await call(gamePath,null,leoActive)).status,404);
+  const gameResponse = await call(gamePath,null,anaActive);
+  assert.equal(gameResponse.headers.get('content-type'),'text/plain; charset=utf-8');
+  assert.equal(await gameResponse.text(),sample);
+  assert.equal(await (await call(gamePath+'&version=draft',null,teacher)).text(),sample);
+  assert.ok((await toolChange('delete',gameSaved.revision)).ok);
+  const upload = await call('word-image',{source:'data:image/png;base64,iVBORw0KGgo='},teacher);
+  const {path:uploadedPath} = await upload.json();
+  assert.match(uploadedPath,/^\/api\/word-image\?id=/);
+  assert.equal((await call('word-image',{source:'data:image/png;base64,iVBORw0KGgo='},anaActive)).status,403);
   const imageImport = await call('course',{kind:'import-word',lessonId:'aula-2',
     batchId:'f9bc6cd8-0bf5-44bd-97ac-872519dddd39',materials:[{title:'Ilustração',blocks:[
-      {type:'Imagem',body:'data:image/png;base64,iVBORw0KGgo=',alt:'Exemplo'}
+      {type:'Imagem',body:uploadedPath,alt:'Exemplo'}
     ]}]},teacher);
   const imageCourse = (await imageImport.json()).editorCourse;
   const importedImage = imageCourse.find(lesson=>lesson.id==='aula-2').materials.at(-1);

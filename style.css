@@ -422,3 +422,13 @@ dialog#panel {
 .tool-targets { padding:12px; max-height:230px; overflow:auto; border:1px solid var(--line); border-radius:var(--control-radius); }
 .tool-target-modules { margin-inline-start:24px; }
 .library-tool-block { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+
+.word-boundary { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:8px; border-top:2px dashed var(--line); padding-top:6px; }
+.word-boundary:has(.word-cut-handle), .word-boundary.word-drop-target { border-color:var(--accent); }
+.word-cut-handle { cursor:grab; font-weight:700; }
+.word-cut-handle:active { cursor:grabbing; }
+.word-cut-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.word-divide { color:var(--accent); background:transparent; border-color:transparent; font-size:.875rem; }
+.word-material-title { padding:2px 12px; background:#e4f3e6; border-radius:var(--control-radius); }
+.word-material-title input { font-weight:600; }
+.word-organizer-block { padding:10px 4px; }

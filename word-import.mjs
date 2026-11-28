@@ -119,31 +119,12 @@ export async function convertWord(arrayBuffer, {parse, clean, filename, reduceIm
 
 export function planWordBatches(materials, limit = 3_800_000) {
   const bytes = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
-  const maximum = limit - 512;
-  const output = [];
-  for (const material of materials) {
-    if (bytes(material) <= maximum) { output.push(material); continue; }
-    const sections = [];
-    let blocks = [];
-    function flush() { if (blocks.length) sections.push(blocks); blocks = []; }
-    for (const block of material.blocks) {
-      if (bytes({title:material.title,blocks:[block]}) > maximum) {
-        throw new Error('Um bloco está grande demais. Separe esse trecho em materiais menores usando os títulos do Word.');
-      }
-      if (bytes({title:material.title,blocks:[...blocks,block]}) > maximum) flush();
-      blocks.push(block);
-    }
-    flush();
-    sections.forEach((blocks,index) => {
-      const suffix = ' · Parte ' + (index + 1);
-      output.push({title:material.title.slice(0,250-suffix.length) + suffix,blocks});
-    });
-  }
   const batches = [];
   let batch = [];
   let size = 2;
-  for (const material of output) {
+  for (const material of materials) {
     const next = bytes(material) + 1;
+    if (next + 2 > limit) throw new Error('O texto de um material excede o limite de envio. Divida esse material na prévia em um ponto que faça sentido.');
     if (batch.length && (size + next > limit || batch.length >= 50)) {
       batches.push(batch);
       batch = [];

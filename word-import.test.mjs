@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import {JSDOM} from 'jsdom';
 import {build} from 'esbuild';
 import {convertWord, planWordBatches} from './word-import.mjs';
+import {organizeWord,moveWordCut,wordMaterials} from './word-organizer.mjs';
 import {memoryStore} from './local-store.mjs';
 
 const dom = new JSDOM('');
@@ -103,12 +104,32 @@ test('só professor importa; lote inválido é atômico e reenvio não duplica',
 });
 
 
-test('divide um Word grande em partes sem mudar a ordem dos blocos e dos materiais', () => {
-  const blocks = ['a','b','c'].map(letter=>({type:'Texto',body:letter.repeat(750)}));
-  const materials = [{title:'Introdução',blocks},{title:'Prática',blocks:[blocks[0]]}];
+test('envia materiais em lotes sem criar divisões editoriais', () => {
+  const block={type:'Texto',body:'a'.repeat(750)};
+  const materials = ['Introdução','Prática','Revisão'].map(title=>({title,blocks:[block]}));
   const batches = planWordBatches(materials,1600);
-  assert.deepEqual(batches.flat().map(item=>item.title),['Introdução · Parte 1','Introdução · Parte 2','Introdução · Parte 3','Prática']);
-  assert.deepEqual(batches.flat().flatMap(item=>item.blocks),[...blocks,blocks[0]]);
+  assert.deepEqual(batches.flat(),materials);
+  assert.ok(batches.length>1);
   assert.ok(batches.every(batch=>new TextEncoder().encode(JSON.stringify(batch)).byteLength<=1600));
+  assert.throws(()=>planWordBatches([{title:'Longo',blocks:[block,block,block]}],1600),/Divida esse material/);
   assert.deepEqual(planWordBatches(Array.from({length:51},()=>materials[1])).map(batch=>batch.length),[50,1]);
+});
+
+test('move divisões entre parágrafos e imagens e preserva os títulos editados', () => {
+  const picture={type:'Imagem',body:'exemplo',alt:'Teclado'};
+  const layout=organizeWord([
+    {title:'Original',blocks:[{type:'Texto',bodyFormat:'html',body:'<p>Um</p><h2>Dois</h2>'},picture]},
+    {title:'Segue',blocks:[{type:'Texto',bodyFormat:'html',body:'<p>Três</p>'}]}
+  ],parse);
+  const cut=layout.cuts[1];
+  cut.title='Prática';
+  assert.equal(moveWordCut(layout.cuts,cut,0,layout.blocks.length),false);
+  assert.equal(moveWordCut(layout.cuts,cut,1,layout.blocks.length),true);
+  const output=wordMaterials(layout);
+  assert.deepEqual(output.map(item=>item.title),['Original','Prática']);
+  assert.equal(output[0].blocks[0].body,'<p>Um</p>');
+  assert.equal(output[1].blocks[0].body,'<h2>Dois</h2>');
+  assert.deepEqual(output[1].blocks[1],picture);
+  layout.cuts.pop();
+  assert.equal(wordMaterials(layout).length,1);
 });

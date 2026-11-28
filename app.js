@@ -1,3 +1,4 @@
+import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
 import { isMusicType, mountMusic, newLessonBlock } from './music.js';
 const nav = document.querySelector('#nav');
@@ -199,7 +200,7 @@ function renderBlock(parent, block, showToolOnly = false) {
     const card = el('div', parent, null, 'card library-tool-block');
     toolBadge(card,resource);
     el('strong',card,resource.name);
-    button(card,'Abrir ferramenta',()=>openToolResource('library:' + tool.id,resource.name,{...resource,type:'Embed'}));
+    button(card,'Abrir ferramenta',()=>openLibraryResource(tool,resource,canEdit && editing));
     return;
   }
   if (isMusicType(block.type)) { mountMusic(el('div', parent), block); return; }
@@ -525,12 +526,86 @@ function openWordImport(lesson) {
   const preview = el('div', dialog, null, 'word-import-preview');
   const submit = button(dialog, 'Criar materiais como rascunho', saveImport, 'primary');
   submit.disabled = true;
-  let materials, batches, planning, finished = 0, reading = 0, importing = false;
+  const parse = html => new DOMParser().parseFromString(html, 'text/html');
+  const imagePaths = new Map();
+  let organization, outline, batches, planning, finished = 0, reading = 0, importing = false;
+  let dragging = null;
+
+  function renderOrganization(focusCut) {
+    outline.replaceChildren();
+    const {blocks,cuts} = organization;
+    submit.textContent = 'Criar ' + cuts.length + (cuts.length === 1 ? ' rascunho' : ' rascunhos');
+    for (const [index,block] of blocks.entries()) {
+      const cut = cuts.find(item=>item.start===index);
+      if (index) {
+        const boundary = el('div',outline,null,'word-boundary');
+        boundary.ondragover = event => {
+          if (!dragging || cuts.some(item=>item.start===index)) return;
+          event.preventDefault();
+          boundary.classList.add('word-drop-target');
+        };
+        boundary.ondragleave = () => boundary.classList.remove('word-drop-target');
+        boundary.ondrop = event => {
+          if (!dragging) return;
+          event.preventDefault();
+          const active = dragging;
+          dragging = null;
+          if (moveWordCut(cuts,active,index,blocks.length)) renderOrganization(active);
+        };
+        if (!cut) button(boundary,'Dividir aqui',()=>{
+          const created = {start:index,title:'Novo material'};
+          cuts.push(created);
+          cuts.sort((a,b)=>a.start-b.start);
+          renderOrganization(created);
+        },'word-divide');
+        else {
+          const handle=button(boundary,'⠿ Divisão',()=>boundary.querySelector('.word-cut-actions button')?.focus(),'word-cut-handle');
+          handle.draggable=true;
+          handle.title='Arrastar divisão';
+          handle.ondragstart=event=>{
+            dragging=cut;
+            event.dataTransfer.setData('text/plain', 'Divisão');
+            event.dataTransfer.effectAllowed='move';
+          };
+          handle.ondragend=()=>{
+            dragging=null;
+            outline.querySelectorAll('.word-drop-target').forEach(item=>item.classList.remove('word-drop-target'));
+          };
+          const actions = el('div',boundary,null,'word-cut-actions');
+          for (const [offset,label] of [[-1,'Mover para cima'],[1,'Mover para baixo']]) {
+            const next = index + offset;
+            const move = button(actions,label,()=>{
+              if (moveWordCut(cuts,cut,next,blocks.length)) renderOrganization(cut);
+            });
+            move.disabled = next <= 0 || next >= blocks.length || cuts.some(item=>item.start===next);
+          }
+          button(actions,'Remover divisão',()=>{
+            const previous=cuts[cuts.indexOf(cut)-1];
+            cuts.splice(cuts.indexOf(cut),1);
+            renderOrganization(previous);
+          });
+        }
+      }
+      if (cut) {
+        const header=el('div',outline,null,'word-material-title');
+        const title=field(header,'Título do material',cut.title,value=>{cut.title=value;});
+        title.maxLength=250;
+        if (cut===focusCut) requestAnimationFrame(()=>{title.focus();title.select();});
+      }
+      const content = el('div',outline,null,'word-organizer-block');
+      renderBlock(content,block);
+      if (block.type==='Imagem') imageDescriptionFields(content,block,()=>{
+        const img=content.querySelector('img');
+        if (img) img.alt=block.decorative?'':block.alt;
+      });
+    }
+  }
 
   fileInput.onchange = async () => {
     const sequence = ++reading;
     const [file] = fileInput.files;
-    materials = batches = null;
+    organization = batches = null;
+    imagePaths.clear();
     finished = 0;
     submit.disabled = true;
     preview.replaceChildren();
@@ -551,38 +626,17 @@ function openWordImport(lesson) {
       planning = planWordBatches;
       const converted = await convertWord(await file.arrayBuffer(), {
         filename:file.name,
-        parse:html => new DOMParser().parseFromString(html, 'text/html'),
+        parse,
         clean:cleanRichText
       });
       if (sequence !== reading || !dialog.open) return;
-      const {warnings} = converted;
-      materials = converted.materials;
-      const planned = planning(materials);
-      materials = planned.flat();
-      if (planned.length > 1) el('p',preview,'A importação será enviada em ' + planned.length + ' partes automaticamente. A ordem dos materiais será mantida.','muted');
+      organization = organizeWord(converted.materials, parse);
       status.textContent = '';
-      el('h3', preview, 'Materiais encontrados: ' + materials.length);
-      for (const warning of warnings) el('p', preview, warning, 'muted');
-      for (const material of materials) {
-        const item = el('details', preview, null, 'card');
-        const title = el('summary', item, material.title);
-        const body = el('div', item);
-        function updateImageCount() {
-          const pending = material.blocks.filter(needsImageDescription).length;
-          title.textContent = material.title + (pending ? ' · ' + pending + (pending === 1 ? ' imagem a revisar' : ' imagens a revisar') : '');
-        }
-        updateImageCount();
-        for (const block of material.blocks) {
-          if (block.type !== 'Imagem') { renderBlock(body, block); continue; }
-          const image = el('section', body, null, 'word-image-review');
-          renderBlock(image, block);
-          imageDescriptionFields(image, block, () => {
-            const img = image.querySelector('img');
-            if (img) img.alt = block.decorative ? '' : block.alt;
-            updateImageCount();
-          });
-        }
-      }
+      el('h3', preview, 'Organizar importação');
+      el('p', preview, 'Arraste uma divisão ou use as setas para ajustar onde começa o próximo material.');
+      for (const warning of converted.warnings) el('p', preview, warning, 'muted');
+      outline = el('div', preview);
+      renderOrganization();
       submit.disabled = false;
     } catch (error) {
       if (sequence !== reading || !dialog.open) return;
@@ -591,15 +645,40 @@ function openWordImport(lesson) {
   };
 
   async function saveImport() {
-    if (!materials || writing) return;
-    try {
-      batches ??= planning(materials).map(items => ({id:crypto.randomUUID(), materials:structuredClone(items)}));
-    } catch (error) { status.textContent = error.message; return; }
+    if (!organization || writing || importing) return;
+    const materials = wordMaterials(organization);
+    if (materials.some(material=>!material.title)) {
+      status.textContent = 'Preencha os títulos de todos os materiais.';
+      return;
+    }
     fileInput.disabled = submit.disabled = true;
     importing = true;
     const close = dialog.querySelector('.dialog-toolbar button');
     close.disabled = true;
-    for (const input of preview.querySelectorAll('input')) input.disabled = true;
+    outline.inert = true;
+    try {
+      if (!batches) {
+        const images = materials.flatMap(material=>material.blocks).filter(block=>block.type==='Imagem');
+        for (const [index, image] of images.entries()) {
+          if (!imagePaths.has(image.body)) {
+            status.textContent = 'Enviando imagem ' + (index+1) + ' de ' + images.length + '…';
+            const response = await fetch('/api/word-image',{
+              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:image.body})
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Não foi possível enviar uma imagem.');
+            imagePaths.set(image.body,data.path);
+          }
+          image.body = imagePaths.get(image.body);
+        }
+        batches = planning(materials).map(items=>({id:crypto.randomUUID(),materials:items}));
+      }
+    } catch(error) {
+      importing = false;
+      close.disabled = fileInput.disabled = submit.disabled = outline.inert = false;
+      status.textContent = error.message;
+      return;
+    }
     for (; finished < batches.length; finished++) {
       const batch = batches[finished];
       status.textContent = 'Importando parte ' + (finished + 1) + ' de ' + batches.length + '…';
@@ -1561,17 +1640,67 @@ async function requestToolLibrary(action) {
   libraryLessons = data.lessons ?? [];
 }
 
+const toolHtmlPattern = /^\s*(?:<!doctype\s+html\b|<!--|<[a-z][\w:-]*(?=[\s/>]))/i;
+const toolHtmlLimit = 5_000_000;
+
+async function readLibraryResource(id, draftVersion) {
+  const response = await fetch('/api/tools?resource=' + encodeURIComponent(id) + (draftVersion ? '&version=draft' : ''));
+  if (!response.ok) throw new Error('Não foi possível carregar a ferramenta. Reabra a biblioteca e tente novamente.');
+  return response.text();
+}
+
+async function openLibraryResource(entry,resource,draftVersion) {
+  const key = 'library:' + entry.id;
+  const identity = [resource.asset ?? resource.body ?? entry.revision ?? null, resource.name, draftVersion].join(':');
+  const cached = toolSessions.get(key);
+  if (cached?.identity === identity && (resource.asset || !resource.html)) {
+    if (!cached.dialog.open) showDismissibleDialog(cached.dialog);
+    return;
+  }
+  try {
+    const body = resource.html ? await readLibraryResource(entry.id,draftVersion) : resource.body;
+    openToolResource(key,resource.name,{...resource,body,type:'Embed'});
+    toolSessions.get(key).identity = identity;
+  } catch(error) { announce(error.message,true); }
+}
+
 function openLibraryToolEditor(entry) {
   const initial = entry?.draft ?? {name:'',description:'',body:'',scope:'private',lessonIds:[],materialIds:[]};
-  const draftTool = structuredClone(initial);
+  const draftTool = {...structuredClone(initial),body:initial.body ?? ''};
   const dialog = el('dialog',document.body,null,'material-preview tool-editor');
   dialog.setAttribute('aria-label',entry ? 'Editar ferramenta' : 'Nova ferramenta');
   el('h2',dialog,entry ? 'Editar ferramenta' : 'Nova ferramenta');
   const form = el('form',dialog);
   field(form,'Nome',draftTool.name,value => { draftTool.name=value; }).maxLength=120;
   field(form,'Descrição (opcional)',draftTool.description,value => { draftTool.description=value; }).maxLength=300;
-  const source = field(form,'Link HTTPS ou código HTML',draftTool.body,value => { draftTool.body=value; },true);
-  source.maxLength=1_000_000;
+  const source = field(form,'Link HTTPS ou código HTML',draftTool.body,value => { draftTool.body=value; htmlReady=true; },true);
+  source.maxLength=toolHtmlLimit;
+  let loadingHtml = Boolean(initial.html);
+  let htmlReady = !loadingHtml;
+  const upload = el('input',el('label',form,'Ou enviar arquivo HTML de até 5 MB'));
+  upload.type='file';
+  upload.accept='.html,.htm,.txt,text/html,text/plain';
+  const fileStatus=el('p',form,null,'muted');
+  fileStatus.setAttribute('role','status');
+  upload.onchange=async()=>{
+    const file=upload.files[0];
+    if (!file) return;
+    upload.disabled=true;
+    try {
+      if (!/\.(?:html?|txt)$/i.test(file.name) || file.size>toolHtmlLimit) {
+        throw new Error('Escolha um arquivo .html, .htm ou .txt com HTML de até 5 MB.');
+      }
+      const html=await file.text();
+      if (!toolHtmlPattern.test(html)) {
+        throw new Error('O arquivo não contém HTML válido para a ferramenta.');
+      }
+      source.value=draftTool.body=html;
+      htmlReady=true;
+      fileStatus.textContent=file.name + ' carregado. Use Testar ferramenta para conferir.';
+    } catch(error) { fileStatus.textContent=error.message; }
+    finally { upload.disabled=false; upload.value=''; }
+  };
+
   renderToolIdentityPicker(form,draftTool);
   const scope = el('select',el('label',form,'Disponibilidade'));
   for (const [value,label] of [['private','Somente professor'],['course','Toda a trilha'],['selected','Aulas ou módulos selecionados']]) {
@@ -1601,6 +1730,7 @@ function openLibraryToolEditor(entry) {
   status.setAttribute('role','status');
   const actions = el('div',form,null,'actions');
   button(actions,'Testar ferramenta',()=>{
+    if (upload.disabled || loadingHtml || !htmlReady) return;
     if (!draftTool.body.trim()) { source.focus(); return; }
     openToolResource('tool-editor-preview',draftTool.name.trim() || 'Prévia da ferramenta',{...draftTool,type:'Embed'},false);
   });
@@ -1608,7 +1738,7 @@ function openLibraryToolEditor(entry) {
   const save = button(actions,'Salvar rascunho',()=>saveTool('save'));
   const publish = button(actions,'Publicar',()=>saveTool('publish'),'primary');
   async function saveTool(action) {
-    if (save.disabled) return;
+    if (save.disabled || upload.disabled || loadingHtml || !htmlReady) return;
     save.disabled=publish.disabled=true;
     status.textContent='';
     try {
@@ -1617,7 +1747,18 @@ function openLibraryToolEditor(entry) {
           : libraryLessons.flatMap(lesson=>lesson.materials.map(item=>item.id));
         draftTool[key]=available.filter(value=>selections[key].has(value));
       }
-      await requestToolLibrary({action,id,revision:entry?.revision,draft:draftTool});
+      const {asset:previousAsset,html,...data} = draftTool;
+      if (toolHtmlPattern.test(data.body)) {
+        if (new TextEncoder().encode(data.body).byteLength > toolHtmlLimit) throw new Error('O HTML excede 5 MB.');
+        const response = await fetch('/api/tools?upload=html',{
+          method:'POST',headers:{'Content-Type':'text/plain; charset=utf-8'},body:data.body
+        });
+        const uploaded = await response.json();
+        if (!response.ok) throw new Error(uploaded.error || 'Não foi possível salvar o HTML.');
+        data.asset=uploaded.asset;
+        delete data.body;
+      }
+      await requestToolLibrary({action,id,revision:entry?.revision,draft:data});
       dialog.close();
       if (!main.querySelector('.material-title-input')) render();
       announce(action==='publish'?'Ferramenta publicada.':'Rascunho da ferramenta salvo.');
@@ -1628,6 +1769,17 @@ function openLibraryToolEditor(entry) {
   form.onsubmit=event=>event.preventDefault();
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   showDismissibleDialog(dialog);
+  if (loadingHtml) {
+    source.disabled=upload.disabled=true;
+    fileStatus.textContent='Carregando HTML…';
+    readLibraryResource(entry.id,true).then(body=>{
+      source.value=draftTool.body=body;
+      htmlReady=true;
+      fileStatus.textContent='';
+    }).catch(error=>{fileStatus.textContent=error.message;}).finally(()=>{
+      loadingHtml=source.disabled=upload.disabled=false;
+    });
+  }
 }
 
 function renderLibraryTool(list,entry,contextLesson) {
@@ -1635,7 +1787,7 @@ function renderLibraryTool(list,entry,contextLesson) {
   const row = el('div',list,null,'tool-library-row');
   const open = button(row,'',()=> {
     document.querySelector('#panel').close();
-    openToolResource('library:' + entry.id,tool.name,{...tool,type:'Embed'});
+    openLibraryResource(entry,tool,canEdit);
   },'tool-library-entry');
   open.setAttribute('aria-label','Abrir ferramenta: '+tool.name);
   toolBadge(open,tool);
@@ -1762,7 +1914,7 @@ function openTools() {
 function openToolResource(key, name, block, retain = true) {
   const signature = JSON.stringify([block,name]);
   const saved = toolSessions.get(key);
-  if (saved?.signature === signature) { showDismissibleDialog(saved.dialog); return; }
+  if (saved?.signature === signature) { if (!saved.dialog.open) showDismissibleDialog(saved.dialog); return; }
   saved?.dialog.remove();
   toolSessions.delete(key);
   const dialog = el('dialog', document.body, null, 'material-preview tool-consultation');
