@@ -2,7 +2,7 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 await Promise.all([mkdir('public',{recursive:true}),mkdir('functions',{recursive:true})]);
-await Promise.all(['index.html','app.js','style.css','dialogs.mjs'].map(file=>copyFile(file,'public/'+file)));
+await Promise.all(['index.html','app.js','style.css','dialogs.mjs','favicon.png'].map(file=>copyFile(file,'public/'+file)));
 await Promise.all([
   build({entryPoints:['music/integration.tsx'],bundle:true,format:'esm',platform:'browser',jsx:'automatic',minify:true,outfile:'public/music.js'}),
   build({entryPoints:['auth.mjs'],bundle:true,format:'esm',platform:'browser',external:['/app.js'],outfile:'public/auth.js'}),

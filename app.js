@@ -560,7 +560,6 @@ function renderEditor(lesson, material) {
   button(main, 'Excluir material', () => confirmDeletion(lesson, material));
   showReadingEstimate(main, draft);
   const blockToolbar = el('div', main, null, 'actions block-toolbar');
-  button(blockToolbar, 'Prévia da aula', openPagePreview);
   const order = button(blockToolbar, 'Sumário de blocos', openBlockOrder);
   order.setAttribute('aria-haspopup', 'dialog');
   button(blockToolbar, 'Adicionar bloco', () => chooseBlockType(0), 'primary');
@@ -646,7 +645,7 @@ function renderEditor(lesson, material) {
       if (block.toolEnabled) {
         renderToolIdentityPicker(card, block);
         field(card, 'Nome da ferramenta', block.toolName ?? '', value => { block.toolName = value; });
-        const scopeLabel = el('label', card, 'Disponível em');
+        const scopeLabel = el('label', card, 'Destacar em');
         const scope = el('select', scopeLabel);
         for (const [value, label] of [['module','Este módulo'],['lesson','Esta aula'],['course','Toda a trilha']]) {
           const option = el('option', scope, label);
@@ -876,7 +875,6 @@ function openStudentLesson(id) {
 }
 
 function renderStudentLesson(lesson) {
-  button(main, '← Todas as aulas', showOverview, 'back');
   el('div', main, 'Aula ' + (course.indexOf(lesson) + 1), 'eyebrow');
   el('h1', main, lesson.title).tabIndex = -1;
   const materials = lesson.materials.filter(item => item.published);
@@ -900,16 +898,29 @@ function render() {
   const published = course.flatMap(lesson => lesson.materials.filter(item => item.published));
   const count = published.filter(item => completed.includes(item.id)).length;
   const percentage = published.length ? Math.round(count * 100 / published.length) : 0;
-  mode.hidden = !canEdit;
+  mode.hidden = !canEdit || !editing || !course.some(lesson =>
+    lesson.id === editorLessonId && lesson.materials.some(item => item.id === selected));
   createLesson.hidden = !editing;
   const overview = editing ? !editorLessonId : !inLesson;
   nav.hidden = overview;
   main.parentElement.classList.toggle('overview', overview);
+  main.classList.toggle('lesson-overview', !overview && (editing ? !selected : Boolean(studentLessonId)));
   if (overview) {
     if (editing) renderEditorOverview();
     else renderOverview(published, count, percentage);
     return;
   }
+  const back = el('nav', nav, null, 'sidebar-navigation');
+  back.setAttribute('aria-label', 'Voltar na trilha');
+  button(back, '← Todas as aulas', () => {
+    if (!editing) { showOverview(); return; }
+    if (!confirmEditorExit()) return;
+    editorLessonId = null;
+    draft = null;
+    render();
+    window.scrollTo(0, 0);
+    main.querySelector('h1')?.focus();
+  }, 'back sidebar-back');
   if (!editing) {
     const progress = el('section', nav, null, 'progress');
     el('strong', progress, 'Seu progresso · ' + percentage + '%');
@@ -932,8 +943,7 @@ function render() {
     details.open = openLessons.has(lesson.id) || visible.some(item => item.id === selected);
     details.ontoggle = () => details.open ? openLessons.add(lesson.id) : openLessons.delete(lesson.id);
     el('summary', details, editing ? lesson.title : 'Aula ' + (index + 1) + ' · ' + lesson.title);
-    if (editing) button(details, 'Visão geral da aula', () => openEditorLesson(lesson.id), 'entry');
-    el('small', details, doneHere + '/' + publishedHere.length + ' concluídos');
+    if (!editing) el('small', details, doneHere + '/' + publishedHere.length + ' concluídos');
     visible.forEach(item => {
       const current = item.id === selected;
       const label = (completed.includes(item.id) ? '✓ ' : '') + item.title + (item.published ? '' : ' (rascunho)');
@@ -950,18 +960,11 @@ function render() {
   if (editing) {
     const lesson = course.find(entry => entry.id === editorLessonId);
     if (activeMaterial) {
-      button(nav, '← Visão geral da aula', () => openEditorLesson(lesson.id), 'back sidebar-lesson-back');
+      button(back, '← Visão geral da aula', () => openEditorLesson(lesson.id), 'back sidebar-lesson-back');
       el('div', main, lesson.title, 'eyebrow');
       renderEditor(activeLesson, activeMaterial);
       return;
     }
-    button(main, '← Todas as aulas', () => {
-      if (!confirmEditorExit()) return;
-      editorLessonId = null;
-      draft = null;
-      render();
-      main.querySelector('h1')?.focus();
-    }, 'back');
     el('h1', main, lesson.title).tabIndex = -1;
     const actions = el('div', main, null, 'actions');
     button(actions, 'Adicionar material', () => newMaterial(lesson), 'primary');
@@ -985,7 +988,7 @@ function render() {
     if (lesson) { renderStudentLesson(lesson); return; }
   }
   if (!activeMaterial) { el('h1', main, 'Nenhum material publicado'); return; }
-  button(nav, '← Visão geral da aula', () => openStudentLesson(activeLesson.id), 'back sidebar-lesson-back');
+  button(back, '← Visão geral da aula', () => openStudentLesson(activeLesson.id), 'back sidebar-lesson-back');
   el('div', main, 'Aula ' + (course.indexOf(activeLesson) + 1) + ' / ' + activeLesson.title, 'eyebrow');
   el('h1', main, activeMaterial.title).tabIndex = -1;
   showReadingEstimate(main, activeMaterial);
@@ -1064,24 +1067,17 @@ lessonForm.onsubmit = async event => {
     main.querySelector('h1')?.focus();
   }
 };
-mode.onclick = async () => {
-  if (!canEdit || !confirmEditorExit()) return;
-  editing = !editing;
-  course = editing ? editorCourse : liveCourse;
-  editorLessonId = null;
-  if (!editing) readRoute();
-  draft = null;
-  mode.textContent = editing ? 'Ver como estudante' : 'Editar trilha';
-  render();
+mode.onclick = () => {
+  if (canEdit && editing && !writing) openPagePreview();
 };
 document.querySelector('.brand').addEventListener('click', event => {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (!confirmEditorExit()) return;
-  editing = false;
-  course = liveCourse;
+  editing = canEdit;
+  course = editing ? editorCourse : liveCourse;
+  editorLessonId = null;
   draft = null;
-  mode.textContent = 'Editar trilha';
   showOverview();
 });
 window.addEventListener('popstate', () => {
@@ -1097,7 +1093,9 @@ const loadProgress = studentAccount ? fetch('/api/progress').then(async response
   completed = data.completed;
 }) : Promise.resolve();
 Promise.all([requestCourse(), loadProgress]).then(() => {
-  readRoute();
+  editing = canEdit;
+  course = editing ? editorCourse : liveCourse;
+  if (!editing) readRoute();
   render();
   if (studentAccount) {
     const progressButton = document.querySelector('#my-progress');
@@ -1380,41 +1378,59 @@ function renderToolIdentityPicker(parent,block) {
   toolBadge(trigger,block);
   el('span',row,'Ícone da ferramenta · clique para personalizar','muted');
 }
+const toolSessions = new Map();
+
 function openTools() {
   const panel = document.querySelector('#panel');
   panel.replaceChildren();
   el('h2', panel, 'Ferramentas');
   const search = field(panel, 'Buscar ferramenta', '', () => fill());
   search.type = 'search';
+  search.placeholder = 'Nome da ferramenta ou aula';
   const list = el('div', panel, null, 'tool-library-grid');
+  const empty = el('p', panel, 'Nenhuma ferramenta encontrada.', 'muted');
+  empty.setAttribute('role', 'status');
   const contextLesson = editing ? editorLessonId : inLesson
     ? studentLessonId ?? course.find(lesson => lesson.materials.some(item => item.id === selected))?.id : null;
   const entries = [];
-  for (const lesson of canEdit && editing ? editorCourse : liveCourse) {
+  for (const lesson of editing ? editorCourse : liveCourse) {
     for (const material of lesson.materials) {
       const currentDraft = editing && lesson.id === editorLessonId && material.id === selected && draft;
       for (const [index, block] of (currentDraft ? draft.blocks : material.blocks).entries()) {
         if (block.type !== 'Embed' || !block.toolEnabled) continue;
         const scope = block.toolScope ?? 'module';
-        const available = scope === 'course' || (lesson.id === contextLesson &&
+        const relevant = scope === 'course' || (lesson.id === contextLesson &&
           (scope === 'lesson' || (!studentLessonId && material.id === selected)));
-        if (!available && !editing) continue;
         const name = block.toolName || material.title + ' · Ferramenta ' + (index + 1);
-        entries.push({lesson, material, block, index, name, currentDraft});
+        entries.push({lesson, material, block, index, name, currentDraft, relevant});
       }
     }
   }
+  entries.sort((a, b) => Number(b.relevant) - Number(a.relevant));
+  const signatures = new Map(entries.map(({material, index, block, name}) =>
+    [material.id + ':' + index, JSON.stringify([block, name])]));
+  for (const [key, session] of toolSessions) {
+    if (signatures.get(key) === session.signature) continue;
+    session.dialog.remove();
+    toolSessions.delete(key);
+  }
+
   function fill() {
     list.replaceChildren();
     const term = search.value.trim().toLocaleLowerCase('pt-BR');
-    for (const {lesson, material, block, index, name, currentDraft} of entries) {
+    for (const {lesson, material, block, index, name, currentDraft, relevant} of entries) {
       if (![name, lesson.title, material.title].join(' ').toLocaleLowerCase('pt-BR').includes(term)) continue;
       const row = el('div', list, null, 'tool-library-row');
-      const entry = button(row, '', () => openToolResource(name, block), 'tool-library-entry');
+      const entry = button(row, '', () => {
+        panel.close();
+        openToolResource(material.id + ':' + index, name, block);
+      }, 'tool-library-entry');
+      entry.setAttribute('aria-label', 'Abrir ferramenta: ' + name);
       toolBadge(entry, block);
-      const text = el('span', entry);
-      el('strong', text, name);
-      el('small', text, lesson.title);
+      const info = el('span', entry, null, 'tool-entry-info');
+      el('strong', info, name);
+      el('small', info, lesson.title);
+      if (contextLesson && relevant) el('small', info, 'Neste contexto', 'tool-context');
       if (editing) button(row, 'Editar', () => {
         if (!currentDraft && !confirmEditorExit()) return;
         panel.close();
@@ -1424,31 +1440,45 @@ function openTools() {
           navigate(material.id);
         }
         requestAnimationFrame(() => focusBlock(index));
-      });
+      }).setAttribute('aria-label', 'Editar ferramenta: ' + name);
     }
-    if (!list.children.length) el('p', list, 'Nenhuma ferramenta encontrada.', 'muted');
+    empty.hidden = Boolean(list.children.length);
   }
   fill();
   showDismissibleDialog(panel);
+  search.focus();
 }
 
-function openToolResource(name, block) {
-  const dialog = el('dialog', document.body, null, 'material-preview tool-preview');
+function openToolResource(key, name, block) {
+  const saved = toolSessions.get(key);
+  if (saved) { showDismissibleDialog(saved.dialog); return; }
+  const dialog = el('dialog', document.body, null, 'material-preview tool-consultation');
   dialog.setAttribute('aria-label', name);
-  el('h2', dialog, name);
-  renderBlock(dialog, block, true);
-  const frame = dialog.querySelector('iframe');
+  const body = el('div', dialog, null, 'tool-modal-body');
+  renderBlock(body, block, true);
+  const frame = body.querySelector('iframe');
   if (frame) { frame.loading = 'eager'; frame.title = name; }
-  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  const footer = el('div', dialog, null, 'tool-modal-footer');
+  button(footer, 'Todas as ferramentas', () => {
+    dialog.close();
+    openTools();
+  });
   showDismissibleDialog(dialog);
   const toolbar = dialog.querySelector('.dialog-toolbar');
+  const title = el('div', toolbar, null, 'tool-modal-title');
+  toolBadge(title, block);
+  el('h2', title, name);
   const expand = button(toolbar, 'Expandir', () => {
     const expanded = dialog.classList.toggle('tool-expanded');
     expand.textContent = expanded ? 'Reduzir' : 'Expandir';
     expand.setAttribute('aria-pressed', String(expanded));
   });
   expand.setAttribute('aria-pressed', 'false');
-  toolbar.prepend(expand);
+  toolbar.prepend(title, expand);
+  dialog.addEventListener('close', () => {
+    if (!document.querySelector('dialog[open]')) document.querySelector('#tools').focus();
+  });
+  toolSessions.set(key, {dialog, signature:JSON.stringify([block, name])});
 }
 
 let draggedBlock = null;

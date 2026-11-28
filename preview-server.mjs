@@ -14,7 +14,7 @@ const port = Number(process.env.PORT ?? 8080);
 const origin = 'http://localhost:' + port;
 const env = {DEV_PASSWORD:randomBytes(12).toString('base64url'), SESSION_SECRET:randomBytes(32).toString('base64url')};
 const files = { '/':'text/html', '/auth.js':'text/javascript', '/app.js':'text/javascript', '/dialogs.mjs':'text/javascript', '/music.js':'text/javascript',
-  '/style.css':'text/css', '/music.css':'text/css' };
+  '/favicon.png':'image/png', '/style.css':'text/css', '/music.css':'text/css' };
 
 createServer(async (req, res) => {
   try {
@@ -38,7 +38,7 @@ createServer(async (req, res) => {
     }
     if (!Object.hasOwn(files, url.pathname)) { res.writeHead(404).end(); return; }
     const file = url.pathname === '/' ? '/index.html' : url.pathname;
-    res.writeHead(200, {'Content-Type':files[url.pathname] + '; charset=utf-8'});
+    res.writeHead(200, {'Content-Type':files[url.pathname]});
     res.end(await readFile('public' + file));
   } catch {
     if (!res.headersSent) res.writeHead(500);

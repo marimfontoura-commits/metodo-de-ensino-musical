@@ -32,7 +32,8 @@ const result = await build({
 const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
 const musicCss = result.outputFiles.find(file => file.path.endsWith('.css')).text;
 const shellCss = await readFile('style.css', 'utf8');
-const html = (await readFile('index.html', 'utf8')).replace(
+const favicon = 'data:image/png;base64,' + (await readFile('favicon.png')).toString('base64');
+const html = (await readFile('index.html', 'utf8')).replaceAll('="favicon.png"', '="' + favicon + '"').replace(
   /<link rel="stylesheet" href="music\.css">.*?<\/script>/,
   () => '<style>' + musicCss + '\n' + shellCss + '</style>'
 ).replace('</body>', () => '<script>' + script.replace(/<\/script/gi, '<\\/script') + '</script></body>');
