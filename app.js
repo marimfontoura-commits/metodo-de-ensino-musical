@@ -39,6 +39,8 @@ function readRoute() {
   }
 }
 let draft = null;
+let draftBaseline = "";
+let draftCursor = 0;
 let notice;
 const openLessons = new Set(['aula1']);
 const types = ['Texto', 'Vídeo', 'Atividade', 'Embed', 'Imagem', 'Divisor', 'Piano', 'Pauta musical', 'Questão musical'];
@@ -86,6 +88,7 @@ function button(parent, label, action, className) {
 }
 
 function navigate(id) {
+  if (editing && draft && !confirmEditorExit()) return;
   selected = id;
   studentLessonId = null;
   draft = null;
@@ -291,7 +294,7 @@ async function requestCourse(action) {
 }
 
 function operationProgress(message) {
-  const dialog = document.querySelector('dialog[open]');
+  const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
   const container = dialog?.querySelector(':scope > .dialog-content') ?? dialog ?? document.body;
   const indicator = document.createElement('div');
   indicator.className = 'operation-progress';
@@ -311,7 +314,8 @@ const pendingMessages = {
   move: 'Atualizando ordem…',
   'rename-lesson': 'Salvando nome da aula…',
   'delete-lesson': 'Excluindo aula…',
-  'delete-material': 'Excluindo material…'
+  'delete-material': 'Excluindo material…',
+  'delete-version': 'Excluindo versão…'
 };
 
 async function commit(action, message) {
@@ -328,7 +332,7 @@ async function commit(action, message) {
     announce(error.message, true);
     const feedback = main.querySelector('.publication-feedback');
     if (feedback) feedback.textContent = error.message;
-    if (error.conflict) showConflict(error.conflict);
+    if (error.conflict && action.kind !== 'delete-version') showConflict(error.conflict);
     return false;
   } finally {
     indicator.remove();
@@ -419,9 +423,39 @@ function renameLesson(lesson) {
 }
 
 function openEditorLesson(id) {
+  if (draft && !confirmEditorExit()) return;
+  draft = null;
   editorLessonId = id;
   openLessons.add(id);
   navigate(null);
+}
+
+function fitLessonCardTitles(grid) {
+  const titles = grid.querySelectorAll('.lesson-card h2');
+  if (!titles.length) return;
+  let lastWidth;
+  const fit = (force = false) => {
+    const width = grid.clientWidth;
+    if (!force && width === lastWidth) return;
+    lastWidth = width;
+    for (const title of titles) {
+      title.style.fontSize = '';
+      const styles = getComputedStyle(title);
+      const height = parseFloat(styles.minBlockSize);
+      const largest = parseFloat(styles.fontSize);
+      const smallest = largest / 1.625;
+      for (let size = largest; title.scrollHeight > Math.ceil(height) && size > smallest;) {
+        size = Math.max(smallest, size - 1);
+        title.style.fontSize = size + 'px';
+      }
+    }
+  };
+  fit();
+  const observer = new ResizeObserver(() => fit());
+  observer.observe(grid);
+  const signal = readingListeners.signal;
+  signal.addEventListener('abort', () => observer.disconnect(), {once:true});
+  document.fonts?.ready.then(() => { if (!signal.aborted) fit(true); });
 }
 
 function renderEditorOverview() {
@@ -435,6 +469,7 @@ function renderEditorOverview() {
     const entry = button(card, 'Editar aula →', () => openEditorLesson(lesson.id), 'primary');
     entry.setAttribute('aria-label', 'Editar aula — ' + lesson.title);
   });
+  fitLessonCardTitles(lessons);
   if (!course.length) el('p', lessons, 'Crie a primeira aula pelo menu superior.');
 }
 
@@ -501,6 +536,7 @@ function showConflict(entry) {
     try {
       await requestCourse();
       draftBase = entry.number;
+      draftCursor = editorCourse.flatMap(lesson => lesson.materials).find(item => item.id === selected)?.versionCursor ?? draftBase;
       render();
       announce('Revise suas edições antes de salvar uma nova versão.');
     } catch (error) { announce(error.message); }
@@ -516,14 +552,17 @@ function renderEditor(lesson, material) {
   if (!draft) {
     draft = structuredClone(material);
     draftBase = material.versions.at(-1)?.number ?? 0;
+    draftCursor = material.versionCursor ?? draftBase;
+    draftBaseline = draftFingerprint();
     changeNote = '';
   }
-  const heading = el('h1', main, 'Editar material');
-  heading.tabIndex = -1;
+  renderMaterialTitle();
   button(main, 'Excluir material', () => confirmDeletion(lesson, material));
-  field(main, 'Título do material', draft.title, value => { draft.title = value; });
   showReadingEstimate(main, draft);
-  const blockToolbar = el('div', main, null, 'actions');
+  const blockToolbar = el('div', main, null, 'actions block-toolbar');
+  button(blockToolbar, 'Prévia da aula', openPagePreview);
+  const order = button(blockToolbar, 'Sumário de blocos', openBlockOrder);
+  order.setAttribute('aria-haspopup', 'dialog');
   button(blockToolbar, 'Adicionar bloco', () => chooseBlockType(0), 'primary');
   addBlockSlot(main, 0);
   draft.blocks.forEach((block, index) => {
@@ -605,6 +644,7 @@ function renderEditor(lesson, material) {
       enabled.checked = block.toolEnabled === true;
       enabled.onchange = () => { block.toolEnabled = enabled.checked; render(); };
       if (block.toolEnabled) {
+        renderToolIdentityPicker(card, block);
         field(card, 'Nome da ferramenta', block.toolName ?? '', value => { block.toolName = value; });
         const scopeLabel = el('label', card, 'Disponível em');
         const scope = el('select', scopeLabel);
@@ -656,16 +696,6 @@ function renderEditor(lesson, material) {
     button(actions, 'Remover bloco', () => { draft.blocks.splice(index, 1); render(); });
     addBlockSlot(main, index + 1);
   });
-  const actions = el('div', main, null, 'actions');
-  button(actions, 'Prévia', () => {
-    const preview = el('dialog', document.body);
-    preview.className = 'material-preview';
-    preview.setAttribute('aria-label', 'Prévia do material');
-    el('h2', preview, draft.title);
-    draft.blocks.forEach(block => renderBlock(preview, block));
-    preview.addEventListener('close', () => preview.remove(), {once:true});
-    showDismissibleDialog(preview);
-  });
   const versionPanel = el('section', main, null, 'card');
   el('h2', versionPanel, 'Versões do material');
   const feedback = el('p', versionPanel, null, 'publication-feedback');
@@ -681,23 +711,27 @@ function renderEditor(lesson, material) {
   const target = {lessonId:lesson.id,id:material.id};
   el('p', versionPanel, 'Salve o rascunho para registrar uma versão. Publique a versão salva para disponibilizá-la aos alunos.', 'muted');
   button(versionActions, 'Salvar rascunho', async () => {
+    const pendingTitle = main.querySelector('.material-title-input');
+    if (pendingTitle) { pendingTitle.focus(); return announce('Confirme ou cancele a edição do título antes de salvar.'); }
     if (!changeNote.trim()) { description.focus(); return announce('Descreva o que mudou.'); }
     const blocks = draft.blocks.map(block => block.type === 'Embed'
       ? {...block,body:embedUrl(block.body)?.href ?? block.body} : block);
     const content = {title:draft.title,blocks};
-    if (await commit({...target,kind:'save',base:draftBase,content,description:changeNote}, 'Rascunho salvo. Publique a versão quando estiver pronta.')) {
+    if (await commit({...target,kind:'save',base:draftBase,cursor:draftCursor,content,description:changeNote}, 'Rascunho salvo. Publique a versão quando estiver pronta.')) {
       draft = null;
       render();
     }
   }, 'primary');
   if (latest && publishedVersion !== latest.number) {
     button(versionActions, 'Publicar v' + latest.number + ' para alunos', async () => {
-      if (await commit({...target,kind:'publish',base:latest.number}, 'Versão publicada.')) render();
+      if (await commit({...target,kind:'publish',base:latest.number,cursor:material.versionCursor ?? latest.number}, 'Versão publicada.')) render();
     });
   }
   for (const entry of [...material.versions].reverse()) {
     const row = el('div', versionPanel, null, 'version-row');
-    el('p', row, 'v' + entry.number + (entry.number === publishedVersion ? ' · Publicada' : '') + ' · ' + entry.description);
+    const header = el('div', row, null, 'version-row-header');
+    renderVersionMenu(header, lesson, material, entry);
+    el('p', header, 'v' + entry.number + (entry.number === publishedVersion ? ' · Publicada' : '') + ' · ' + entry.description);
     el('small', row, entry.author + ' · ' + new Date(entry.date).toLocaleString('pt-BR'));
     button(row, 'Ver v' + entry.number, () => showVersion(entry, () => {
       draft.title = entry.content.title;
@@ -828,6 +862,7 @@ function renderOverview(published, count, percentage) {
     const entry = button(card, label + ' →', () => openStudentLesson(lesson.id), 'primary');
     entry.setAttribute('aria-label', label + ' — ' + lesson.title);
   });
+  fitLessonCardTitles(lessons);
   if (!published.length) el('p', lessons, studentAccount ? 'Nenhuma aula disponível para você no momento.' : 'Nenhuma aula publicada.');
 }
 
@@ -915,12 +950,13 @@ function render() {
   if (editing) {
     const lesson = course.find(entry => entry.id === editorLessonId);
     if (activeMaterial) {
-      button(main, '← Visão geral da aula', () => openEditorLesson(lesson.id), 'back');
+      button(nav, '← Visão geral da aula', () => openEditorLesson(lesson.id), 'back sidebar-lesson-back');
       el('div', main, lesson.title, 'eyebrow');
       renderEditor(activeLesson, activeMaterial);
       return;
     }
     button(main, '← Todas as aulas', () => {
+      if (!confirmEditorExit()) return;
       editorLessonId = null;
       draft = null;
       render();
@@ -949,7 +985,7 @@ function render() {
     if (lesson) { renderStudentLesson(lesson); return; }
   }
   if (!activeMaterial) { el('h1', main, 'Nenhum material publicado'); return; }
-  button(main, '← Visão geral da aula', () => openStudentLesson(activeLesson.id), 'back');
+  button(nav, '← Visão geral da aula', () => openStudentLesson(activeLesson.id), 'back sidebar-lesson-back');
   el('div', main, 'Aula ' + (course.indexOf(activeLesson) + 1) + ' / ' + activeLesson.title, 'eyebrow');
   el('h1', main, activeMaterial.title).tabIndex = -1;
   showReadingEstimate(main, activeMaterial);
@@ -1029,7 +1065,7 @@ lessonForm.onsubmit = async event => {
   }
 };
 mode.onclick = async () => {
-  if (!canEdit || writing) return;
+  if (!canEdit || !confirmEditorExit()) return;
   editing = !editing;
   course = editing ? editorCourse : liveCourse;
   editorLessonId = null;
@@ -1041,6 +1077,7 @@ mode.onclick = async () => {
 document.querySelector('.brand').addEventListener('click', event => {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (!confirmEditorExit()) return;
   editing = false;
   course = liveCourse;
   draft = null;
@@ -1147,6 +1184,8 @@ function richTextEditor(parent, block) {
       document.execCommand(command,false,value);
       sync();
     });
+    control.dataset.command = command;
+    if (value) control.dataset.value = value;
     control.onmousedown = event => event.preventDefault();
   }
   const link = button(toolbar,'Adicionar link',()=>{
@@ -1230,6 +1269,7 @@ function richTextEditor(parent, block) {
     definition.focus();
   });
   glossary.onmousedown = event => event.preventDefault();
+  decorateTextToolbar(toolbar, editor);
   editor.onpaste = event => {
     event.preventDefault();
     const fragment = event.clipboardData.getData('text/html');
@@ -1284,32 +1324,131 @@ function bindGlossary(container) {
   });
 }
 
+const toolIcons = {
+  puzzle:['🧩','Conceitos'],palette:['🎨','Cores'],type:['🔤','Tipografia'],ruler:['📐','Composição'],
+  eye:['👁️','Percepção'],light:['💡','Ideias'],book:['📖','Revisão'],target:['🎯','Prática'],
+  pen:['✏️','Criação'],layers:['🗂️','Organização'],music:['🎵','Áudio'],gear:['⚙️','Utilitário']
+};
+const toolColors = {purple:'#ede3fb',blue:'#e1edff',green:'#e1f2e9',yellow:'#fff1cb',pink:'#fce4ee'};
+const toolColorLabels = {purple:'Roxo',blue:'Azul',green:'Verde',yellow:'Amarelo',pink:'Rosa'};
+function toolBadge(parent,block) {
+  const badge = el('span',parent,toolIcons[block.toolIcon]?.[0] || '🧩','tool-badge');
+  badge.style.background = toolColors[block.toolColor] || toolColors.green;
+  badge.setAttribute('aria-hidden','true');
+  return badge;
+}
+function renderToolIdentityPicker(parent,block) {
+  const row = el('div',parent,null,'tool-identity-picker');
+  const trigger = button(row,'',() => {
+    const dialog = el('dialog',document.body,null,'material-preview tool-icon-picker');
+    dialog.setAttribute('aria-label','Personalizar ícone da ferramenta');
+    el('h2',dialog,'Ícone da ferramenta');
+    let icon = block.toolIcon || 'puzzle';
+    let color = block.toolColor || 'green';
+    const icons = el('fieldset',dialog,null,'tool-icon-options');
+    el('legend',icons,'Escolha um ícone');
+    const group = crypto.randomUUID();
+    for (const [key,[symbol,label]] of Object.entries(toolIcons)) {
+      const choice = el('label',icons,null,'tool-icon-choice');
+      const radio = el('input',choice);
+      radio.type = 'radio'; radio.name=group;radio.value=key;radio.checked=key===icon;
+      radio.setAttribute('aria-label',label);
+      el('span',choice,symbol).setAttribute('aria-hidden','true');
+      radio.onchange=()=>{icon=key;};
+    }
+    const colors = el('fieldset',dialog,null,'tool-color-options');
+    el('legend',colors,'Cor do fundo');
+    for (const [key,value] of Object.entries(toolColors)) {
+      const choice=el('label',colors,null,'tool-color-choice');
+      const radio=el('input',choice);radio.type='radio';radio.name=group+'-color';radio.checked=key===color;
+      radio.setAttribute('aria-label',toolColorLabels[key]);
+      const swatch=el('span',choice);swatch.style.background=value;swatch.setAttribute('aria-hidden','true');
+      radio.onchange=()=>{color=key;};
+    }
+    const actions=el('div',dialog,null,'actions');
+    button(actions,'Cancelar',()=>dialog.close());
+    button(actions,'Aplicar ícone',()=>{
+      block.toolIcon=icon;block.toolColor=color;
+      trigger.replaceChildren();toolBadge(trigger,block);
+      dialog.close();
+    },'primary');
+    dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();},{once:true});
+    showDismissibleDialog(dialog);
+  },'tool-icon-trigger');
+  trigger.setAttribute('aria-label','Personalizar ícone da ferramenta');
+  trigger.title='Personalizar ícone da ferramenta';
+  toolBadge(trigger,block);
+  el('span',row,'Ícone da ferramenta · clique para personalizar','muted');
+}
 function openTools() {
   const panel = document.querySelector('#panel');
   panel.replaceChildren();
   el('h2', panel, 'Ferramentas');
-  const lessonId = editing ? editorLessonId : studentLessonId ?? course.find(lesson => lesson.materials.some(item => item.id === selected))?.id;
-  let count = 0;
-  const toolCourse = editing ? course : liveCourse;
-  for (const lesson of toolCourse) for (const material of lesson.materials) {
-    for (const [index, block] of material.blocks.entries()) {
-      if (block.type !== 'Embed' || !block.toolEnabled) continue;
-      const scope = block.toolScope ?? 'module';
-      if (scope === 'lesson' && lesson.id !== lessonId) continue;
-      if (scope === 'module' && material.id !== selected) continue;
-      count++;
-      button(panel, block.toolName || material.title + ' · Ferramenta ' + (index + 1), () => {
-        const dialog = el('dialog', document.body, null, 'material-preview tool-preview');
-        dialog.setAttribute('aria-label', block.toolName || 'Ferramenta');
-        el('h2', dialog, block.toolName || 'Ferramenta');
-        renderBlock(dialog, block, true);
-        dialog.addEventListener('close', () => dialog.remove(), {once:true});
-        showDismissibleDialog(dialog);
-      }, 'tool-entry');
+  const search = field(panel, 'Buscar ferramenta', '', () => fill());
+  search.type = 'search';
+  const list = el('div', panel, null, 'tool-library-grid');
+  const contextLesson = editing ? editorLessonId : inLesson
+    ? studentLessonId ?? course.find(lesson => lesson.materials.some(item => item.id === selected))?.id : null;
+  const entries = [];
+  for (const lesson of canEdit && editing ? editorCourse : liveCourse) {
+    for (const material of lesson.materials) {
+      const currentDraft = editing && lesson.id === editorLessonId && material.id === selected && draft;
+      for (const [index, block] of (currentDraft ? draft.blocks : material.blocks).entries()) {
+        if (block.type !== 'Embed' || !block.toolEnabled) continue;
+        const scope = block.toolScope ?? 'module';
+        const available = scope === 'course' || (lesson.id === contextLesson &&
+          (scope === 'lesson' || (!studentLessonId && material.id === selected)));
+        if (!available && !editing) continue;
+        const name = block.toolName || material.title + ' · Ferramenta ' + (index + 1);
+        entries.push({lesson, material, block, index, name, currentDraft});
+      }
     }
   }
-  if (!count) el('p', panel, 'Nenhuma ferramenta disponível neste contexto.');
+  function fill() {
+    list.replaceChildren();
+    const term = search.value.trim().toLocaleLowerCase('pt-BR');
+    for (const {lesson, material, block, index, name, currentDraft} of entries) {
+      if (![name, lesson.title, material.title].join(' ').toLocaleLowerCase('pt-BR').includes(term)) continue;
+      const row = el('div', list, null, 'tool-library-row');
+      const entry = button(row, '', () => openToolResource(name, block), 'tool-library-entry');
+      toolBadge(entry, block);
+      const text = el('span', entry);
+      el('strong', text, name);
+      el('small', text, lesson.title);
+      if (editing) button(row, 'Editar', () => {
+        if (!currentDraft && !confirmEditorExit()) return;
+        panel.close();
+        if (!currentDraft) {
+          draft = null;
+          editorLessonId = lesson.id;
+          navigate(material.id);
+        }
+        requestAnimationFrame(() => focusBlock(index));
+      });
+    }
+    if (!list.children.length) el('p', list, 'Nenhuma ferramenta encontrada.', 'muted');
+  }
+  fill();
   showDismissibleDialog(panel);
+}
+
+function openToolResource(name, block) {
+  const dialog = el('dialog', document.body, null, 'material-preview tool-preview');
+  dialog.setAttribute('aria-label', name);
+  el('h2', dialog, name);
+  renderBlock(dialog, block, true);
+  const frame = dialog.querySelector('iframe');
+  if (frame) { frame.loading = 'eager'; frame.title = name; }
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  showDismissibleDialog(dialog);
+  const toolbar = dialog.querySelector('.dialog-toolbar');
+  const expand = button(toolbar, 'Expandir', () => {
+    const expanded = dialog.classList.toggle('tool-expanded');
+    expand.textContent = expanded ? 'Reduzir' : 'Expandir';
+    expand.setAttribute('aria-pressed', String(expanded));
+  });
+  expand.setAttribute('aria-pressed', 'false');
+  toolbar.prepend(expand);
 }
 
 let draggedBlock = null;
@@ -1351,7 +1490,11 @@ function moveEditorBlock(block, target, after) {
   const destination = draft.blocks.indexOf(target) + (after ? 1 : 0);
   draft.blocks.splice(destination,0,block);
   render();
-  focusBlock(destination);
+  const outline = document.querySelector('.block-order-dialog[open] .block-outline-list');
+  if (outline) {
+    fillBlockOrderList(outline);
+    outline.children[destination]?.querySelector('.block-grip')?.focus();
+  } else focusBlock(destination);
   announce('Bloco movido para a posição ' + (destination + 1) + '. Salve o rascunho para registrar a alteração.');
 }
 
@@ -1395,7 +1538,7 @@ function addBlockReorder(card, block, index) {
   };
   handle.ondragend = () => {
     draggedBlock = null;
-    main.querySelectorAll('.editor-block').forEach(item => {
+    document.querySelectorAll('.editor-block,.outline-row').forEach(item => {
       item.classList.remove('block-dragging');
       delete item.dataset.blockDrop;
     });
@@ -1409,7 +1552,7 @@ function addBlockReorder(card, block, index) {
     if (!accepts(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    main.querySelectorAll('[data-block-drop]').forEach(item => delete item.dataset.blockDrop);
+    document.querySelectorAll('[data-block-drop]').forEach(item => delete item.dataset.blockDrop);
     card.dataset.blockDrop = after(event) ? 'after' : 'before';
   };
   card.ondragleave = event => {
@@ -1458,4 +1601,297 @@ function showReadingEstimate(parent, material) {
   };
   update();
   if (editing) parent.addEventListener('input', update, {signal:readingListeners.signal});
+}
+
+function blockSummary(block) {
+  const node = document.createElement('div');
+  if (block.type === 'Texto' && block.bodyFormat === 'html') node.append(cleanRichText(block.body || ''));
+  if (block.type === 'Pauta musical') {
+    const count = block.music?.[0]?.content?.measures?.length ?? 0;
+    return count + (count === 1 ? ' compasso' : ' compassos');
+  }
+  const prompt = block.music?.[0]?.content?.prompt;
+  if (typeof prompt === 'string' && prompt.trim()) return prompt.trim().slice(0,80);
+  const text = node.textContent || (block.type === 'Imagem' ? block.alt || block.caption : block.type === 'Embed' ? block.toolName : (['Texto','Atividade','Vídeo'].includes(block.type) ? block.body : ''));
+  return (text || block.type).replace(/\s+/g,' ').trim().slice(0,80);
+}
+
+function fillBlockOrderList(list) {
+  list.replaceChildren();
+  draft.blocks.forEach((block,index) => {
+    const row = el('li', list, null, 'outline-row');
+    addBlockReorder(row,block,index);
+    const jump = button(row, (index + 1) + '. ' + block.type + ' · ' + blockSummary(block), () => {
+      list.closest('dialog').close();
+      requestAnimationFrame(() => focusBlock(index));
+    }, 'outline-jump');
+    jump.title = blockSummary(block);
+    jump.setAttribute('aria-label', 'Ir ao bloco ' + (index + 1) + ': ' + blockSummary(block));
+  });
+  if (!draft.blocks.length) el('li', list, 'Adicione o primeiro bloco no editor.', 'muted');
+}
+
+function openBlockOrder() {
+  const dialog = el('dialog', document.body, null, 'material-preview block-order-dialog');
+  dialog.setAttribute('aria-labelledby','block-order-title');
+  el('h2',dialog,'Sumário de blocos').id = 'block-order-title';
+  el('p',dialog,'Arraste pela alça para mudar a ordem. Você também pode clicar na alça e escolher uma posição. Clique no resumo para ir ao bloco.','muted');
+  const list = el('ol',dialog,null,'block-outline-list');
+  fillBlockOrderList(list);
+  el('p',dialog,'A nova ordem entra no rascunho. Salve o material para registrar a alteração.','muted');
+  button(dialog,'Concluir organização',() => dialog.close(),'primary');
+  dialog.addEventListener('close',() => dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+}
+
+function renderMaterialTitle() {
+  const row = el('div',main,null,'material-title-row');
+  const heading = el('h1',row,draft.title || 'Material sem título');
+  heading.tabIndex = -1;
+  const pencil = button(row,'',startEditing,'edit-material-title');
+  pencil.setAttribute('aria-label','Editar título do material');
+  pencil.title = 'Editar título do material';
+  pencil.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
+  function startEditing() {
+    heading.hidden = true;
+    pencil.hidden = true;
+    const form = el('form',row,null,'material-title-form');
+    const input = el('input',form,null,'material-title-input');
+    input.value = draft.title;
+    input.required = true;
+    input.setAttribute('aria-label','Título do material');
+    const actions = el('div',form,null,'title-edit-actions');
+    const confirm = button(actions,'Confirmar',()=>form.requestSubmit(),'primary');
+    confirm.title = 'Aplicar título ao rascunho';
+    button(actions,'Cancelar',finish);
+    function finish() {
+      form.remove();
+      heading.hidden = false;
+      pencil.hidden = false;
+      pencil.focus({preventScroll:true});
+    }
+    form.onsubmit = event => {
+      event.preventDefault();
+      const title = input.value.trim();
+      if (!title) { input.setCustomValidity('Informe um título para o material.'); input.reportValidity(); return; }
+      draft.title = title;
+      heading.textContent = title;
+      finish();
+    };
+    input.oninput = () => input.setCustomValidity('');
+    input.onkeydown = event => {
+      if (event.key === 'Escape') { event.preventDefault(); finish(); }
+    };
+    input.focus();
+    input.select();
+  }
+}
+
+
+
+function openPagePreview() {
+  const lessons = structuredClone(editorCourse);
+  if (draft) {
+    const material = lessons.flatMap(lesson => lesson.materials).find(item => item.id === selected);
+    if (material) {
+      material.title = main.querySelector('.material-title-input')?.value || draft.title;
+      material.blocks = structuredClone(draft.blocks);
+    }
+  }
+  let lesson = lessons.find(item => item.id === editorLessonId);
+  let material = lesson?.materials.find(item => item.id === selected);
+  const dialog = el('dialog',document.body,null,'material-preview page-preview');
+  dialog.setAttribute('aria-label','Prévia da página');
+  const content = el('div',dialog,null,'page-preview-content');
+  function showPage() {
+    content.replaceChildren();
+    el('p',content,'Prévia do rascunho · não registra progresso nem publica alterações.','muted');
+    if (material) {
+      el('div',content,lesson.title,'eyebrow');
+      el('h1',content,material.title);
+      showReadingEstimate(content,material);
+      material.blocks.forEach(block => renderBlock(content,block));
+      const footer = el('div',content,null,'actions preview-page-navigation');
+      const index = lesson.materials.indexOf(material);
+      if (index > 0) button(footer,'Material anterior',() => { material=lesson.materials[index-1]; showPage(); });
+      button(footer,'Visão geral da aula',() => { material=null; showPage(); });
+      if (index < lesson.materials.length-1) button(footer,'Próximo material',() => { material=lesson.materials[index+1]; showPage(); },'primary');
+    } else if (lesson) {
+      el('h1',content,lesson.title);
+      if (!lesson.materials.length) el('p',content,'Esta aula ainda não tem materiais.');
+      for (const item of lesson.materials) {
+        button(content,item.title,() => { material=item; showPage(); },'entry card');
+      }
+    } else {
+      el('h1',content,'Aulas');
+      for (const item of lessons) button(content,item.title,() => {lesson=item;showPage();},'entry card');
+    }
+    const scroller = dialog.querySelector('.dialog-content');
+    if (scroller) scroller.scrollTop = 0;
+  }
+  showPage();
+  dialog.addEventListener('close',() => dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+}
+
+function renderVersionMenu(parent,lesson,material,entry) {
+  const menu=el('details',parent,null,'version-menu');
+  const summary=el('summary',menu,'⋯');
+  summary.setAttribute('aria-label','Opções da versão '+entry.number);
+  const actions=el('div',menu,null,'version-menu-actions');
+  const remove=button(actions,'Excluir versão',()=>{
+    menu.open=false;
+    confirmVersionDeletion(lesson,material,entry);
+  });
+  if(entry.number===material.publishedVersion) {
+    remove.disabled=true;
+    el('small',actions,'Publique outra versão para poder excluir esta.');
+  }
+  menu.ontoggle=()=>{
+    if(menu.open) document.querySelectorAll('.version-menu').forEach(other=>{if(other!==menu)other.open=false;});
+  };
+}
+function confirmVersionDeletion(lesson,material,entry) {
+  const dialog=el('dialog',document.body,null,'material-preview version-delete-dialog');
+  dialog.setAttribute('aria-labelledby','delete-version-title');
+  const form=el('form',dialog);
+  el('h2',form,'Excluir versão '+entry.number+'?').id='delete-version-title';
+  el('p',form,entry.description);
+  el('p',form,'Esta versão será removida permanentemente do histórico. A versão publicada e suas alterações não salvas serão mantidas.');
+  const label=el('label',form,'Digite deletar para confirmar');
+  const input=el('input',label);input.autocomplete='off';input.spellcheck=false;
+  const feedback=el('p',form,null,'dialog-status');feedback.setAttribute('role','alert');
+  const actions=el('div',form,null,'actions');
+  const cancel=button(actions,'Cancelar',()=>dialog.close());
+  const submit=el('button',actions,'Excluir versão','danger-primary');submit.type='submit';submit.disabled=true;
+  input.oninput=()=>{submit.disabled=input.value!=='deletar';};
+  dialog.addEventListener('cancel',event=>{if(writing)event.preventDefault();});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(submit.disabled || writing) return;
+    const dirty=hasUnsavedChanges();
+    const pendingTitle=main.querySelector('.material-title-input')?.value;
+    submit.disabled=input.disabled=cancel.disabled=true;
+    const removed=await commit({kind:'delete-version',lessonId:lesson.id,id:material.id,version:entry.number,base:material.versions.at(-1)?.number ?? 0,cursor:material.versionCursor ?? material.versions.at(-1)?.number ?? 0,confirmation:input.value},'Versão '+entry.number+' excluída do histórico.');
+    if(!removed){input.disabled=cancel.disabled=false;submit.disabled=input.value!=='deletar';return;}
+    if(!dirty) draft=null;
+    else {
+      if(pendingTitle?.trim()) draft.title=pendingTitle.trim();
+      const updated = course.find(item => item.id === lesson.id)?.materials.find(item => item.id === material.id);
+      draftBase = updated?.versions.at(-1)?.number ?? 0;
+      draftCursor = updated?.versionCursor ?? draftBase;
+    }
+    dialog.close();render();
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);input.focus();
+}
+
+
+
+function draftFingerprint() {
+  return draft ? JSON.stringify({title:draft.title, blocks:draft.blocks}) : '';
+}
+
+function hasUnsavedChanges() {
+  const titleInput = main.querySelector('.material-title-input');
+  return Boolean(editing && draft && (draftFingerprint() !== draftBaseline || changeNote.trim() ||
+    (titleInput && titleInput.value !== draft.title)));
+}
+
+function confirmEditorExit() {
+  return !writing && (!hasUnsavedChanges() || window.confirm('Sair sem salvar as alterações deste material?'));
+}
+
+window.addEventListener('beforeunload', event => {
+  if (!writing && !hasUnsavedChanges()) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+document.querySelector('#logout').addEventListener('click', event => {
+  if (!confirmEditorExit()) event.stopImmediatePropagation();
+}, {capture:true});
+
+const pageHeader = document.querySelector('body > header');
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--header-height', pageHeader.offsetHeight + 'px');
+}).observe(pageHeader);
+const topButton = button(document.body, '↑', () => {
+  window.scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}, 'back-to-top');
+topButton.setAttribute('aria-label', 'Voltar ao topo da página');
+topButton.hidden = true;
+window.addEventListener('scroll', () => {
+  topButton.hidden = window.scrollY < 400 || document.body.dataset.auth !== 'app';
+}, {passive:true});
+
+function decorateTextToolbar(toolbar,editor) {
+  toolbar.setAttribute('role','group');
+  const svg = paths => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  const icons = {
+    'Negrito':'<b aria-hidden="true">B</b>',
+    'Itálico':'<i aria-hidden="true">I</i>',
+    'Sublinhado':'<u aria-hidden="true">U</u>',
+    'Subscrito':'<span aria-hidden="true">x<sub>2</sub></span>',
+    'Sobrescrito':'<span aria-hidden="true">x<sup>2</sup></span>',
+    'Lista':svg('<circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/><path d="M9 6h12M9 12h12M9 18h12"/>'),
+    'Lista numerada':svg('<path d="M10 6h11M10 12h11M10 18h11M3 3h1v6M3 12c3-2 4 1 1 3l-1 2h3"/>'),
+    'Adicionar link':svg('<path d="m10 13 4-4M8 16l-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0M16 8l1-1a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0" transform="translate(1 1) scale(.9)"/>'),
+    'Remover link':svg('<path d="m3 3 18 18M9 5l2-2a4 4 0 0 1 6 6l-1 1M15 19l-2 2a4 4 0 0 1-6-6l1-1M10 14l4-4"/>'),
+    'Glossário':svg('<path d="M12 5v15M12 5C9 3 5 3 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Z"/>')+'<span>Glossário</span>'
+  };
+  const controls = Array.from(toolbar.children);
+  const groups = ['Estilo do parágrafo','Ênfase e posição','Listas','Links e glossário'].map(name => {
+    const group = el('div',toolbar,null,'format-group');
+    group.setAttribute('role','group'); group.setAttribute('aria-label',name); return group;
+  });
+  controls.forEach((control,index) => {
+    const label = control.textContent;
+    control.title = label === 'Texto' ? 'Parágrafo' : label;
+    control.setAttribute('aria-label',control.title);
+    control.classList.remove('danger-action');
+    control.classList.add('format-control');
+    if (icons[label]) control.innerHTML = icons[label];
+    if (label === 'Texto') control.textContent = '¶';
+    if (label === 'Glossário') control.classList.add('format-glossary');
+    groups[index<4?0:index<9?1:index<11?2:3].append(control);
+  });
+  const stateLabel=el('div',toolbar,null,'format-state');
+  stateLabel.setAttribute('role','status');
+  stateLabel.textContent='Selecione o texto para conferir a formatação.';
+  const update = () => {
+    const selection = getSelection();
+    if (!selection?.anchorNode || !editor.contains(selection.anchorNode)) return;
+    if (!selection.rangeCount) return;
+    const range=selection.getRangeAt(0);
+    const blockTags=new Set();
+    const candidates=Array.from(editor.querySelectorAll('p,h1,h2,h3,li,div')).filter(node=>!node.querySelector('p,h1,h2,h3,li,div'));
+    if(range.collapsed) {
+      const node=selection.anchorNode.nodeType===1?selection.anchorNode:selection.anchorNode.parentElement;
+      blockTags.add(node.closest('h1,h2,h3,p,li,div')?.tagName.toLowerCase() || 'p');
+    } else for(const node of candidates) {
+      const start=document.createRange();start.selectNodeContents(node);
+      if(range.compareBoundaryPoints(Range.END_TO_START,start)<0 && range.compareBoundaryPoints(Range.START_TO_END,start)>0) blockTags.add(node.tagName.toLowerCase());
+    }
+    const tags=Array.from(blockTags).map(tag=>['h1','h2','h3'].includes(tag)?tag:'p');
+    const selectedStyle=new Set(tags);
+    if(!selectedStyle.size) selectedStyle.add('p');
+    controls.forEach(control => {
+      const command=control.dataset.command;
+      if(command==='formatBlock') control.setAttribute('aria-pressed',selectedStyle.size>1?'mixed':String(selectedStyle.has(control.dataset.value)));
+      if (['bold','italic','underline','subscript','superscript','insertUnorderedList','insertOrderedList'].includes(command)) {
+        control.setAttribute('aria-pressed',document.queryCommandIndeterm?.(command)?'mixed':String(Boolean(document.queryCommandState?.(command))));
+      }
+    });
+    const names={p:'Texto corrido',h1:'Título 1 (H1)',h2:'Título 2 (H2)',h3:'Título 3 (H3)'};
+    stateLabel.textContent=selectedStyle.size>1?'Seleção com estilos diferentes':names[[...selectedStyle][0]];
+    if(document.queryCommandState?.('bold')) stateLabel.textContent+=' · Negrito';
+    if(document.queryCommandState?.('italic')) stateLabel.textContent+=' · Itálico';
+  };
+  document.addEventListener('selectionchange',update,{signal:readingListeners.signal});
+  toolbar.addEventListener('click',update);
+  editor.addEventListener('input',update);
+  editor.addEventListener('keyup',update);
+  editor.addEventListener('focus',update);
+  update();
 }

@@ -26,7 +26,7 @@ function view(course, editor) {
     materials: materials.flatMap(item => {
       const latest = item.versions.at(-1);
       const live = item.versions.find(entry => entry.number === item.published);
-      if (editor) return [{id:item.id, ...(latest?.content ?? {title:item.title ?? 'Novo material',blocks:[{type:'Texto',body:''}]}), published:Boolean(live), publishedVersion:item.published, publishedBy:item.publishedBy, publishedAt:item.publishedAt, versions:item.versions}];
+      if (editor) return [{id:item.id, ...(latest?.content ?? {title:item.title ?? 'Novo material',blocks:[{type:'Texto',body:''}]}), published:Boolean(live), versionCursor:item.versionCursor ?? latest?.number ?? 0, publishedVersion:item.published, publishedBy:item.publishedBy, publishedAt:item.publishedAt, versions:item.versions}];
       return live ? [{id:item.id, ...live.content, blocks:publishedBlocks(live.content.blocks), published:true}] : [];
     })
   }));
@@ -83,8 +83,21 @@ function update(course, action, author) {
     return;
   }
   const latest = item.versions.at(-1);
+  const cursor = item.versionCursor ?? latest?.number ?? 0;
+  if (['save','publish','delete-version'].includes(kind) &&
+      ((latest?.number ?? 0) !== action.base || (action.cursor ?? action.base) !== cursor)) {
+    return {conflict:latest ?? null, cursor};
+  }
+  if (kind === 'delete-version') {
+    if (action.confirmation !== 'deletar') return 'Digite deletar para confirmar.';
+    if (action.version === item.published) return 'Publique outra versão antes de excluir a versão publicada.';
+    const index = item.versions.findIndex(entry => entry.number === action.version);
+    if (index < 0) return 'Versão indisponível.';
+    item.versionCursor = cursor + 1;
+    item.versions.splice(index, 1);
+    return;
+  }
   if (kind === 'save') {
-    if ((latest?.number ?? 0) !== action.base) return {conflict:latest};
     const {title, blocks} = action.content ?? {};
     if (typeof title !== 'string' || !title.trim() || !Array.isArray(blocks) ||
         !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor'].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
@@ -103,11 +116,12 @@ function update(course, action, author) {
       return 'Informe o nome e o alcance da ferramenta.';
     }
     if (typeof action.description !== 'string' || !action.description.trim() || action.description.length > 500) return 'Descreva a alteração em até 500 caracteres.';
-    item.versions.push(version({title:title.trim(),blocks}, action.base+1, action.description.trim(), author));
+    item.versionCursor = cursor + 1;
+    item.versions.push(version({title:title.trim(),blocks}, item.versionCursor, action.description.trim(), author));
     return;
   }
   if (kind !== 'publish') return 'Operação inválida.';
-  if (!latest || action.base !== latest.number) return {conflict:latest};
+  if (!latest) return 'Salve um rascunho antes de publicar.';
   const blocks = publishedBlocks(latest.content.blocks);
   if (!blocks.some(block => block.type !== 'Divisor')) return 'Adicione conteúdo a pelo menos um bloco antes de publicar.';
   for (const [index, block] of latest.content.blocks.entries()) {
