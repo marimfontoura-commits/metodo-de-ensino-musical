@@ -13,7 +13,7 @@ const courseStore = {read:() => content.read('course'), write:(data,etag) => con
 const port = Number(process.env.PORT ?? 8080);
 const origin = 'http://localhost:' + port;
 const env = {DEV_PASSWORD:randomBytes(12).toString('base64url'), SESSION_SECRET:randomBytes(32).toString('base64url')};
-const files = { '/':'text/html', '/auth.js':'text/javascript', '/app.js':'text/javascript', '/dialogs.mjs':'text/javascript', '/music.js':'text/javascript',
+const files = { '/':'text/html', '/auth.js':'text/javascript', '/app.js':'text/javascript', '/word-import.mjs':'text/javascript', '/dialogs.mjs':'text/javascript', '/music.js':'text/javascript',
   '/favicon.png':'image/png', '/style.css':'text/css', '/music.css':'text/css' };
 
 createServer(async (req, res) => {

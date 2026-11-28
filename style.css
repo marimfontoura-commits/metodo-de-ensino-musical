@@ -379,3 +379,12 @@ dialog#panel {
 @media (max-width:600px) { .tool-library-grid { grid-template-columns:minmax(0,1fr); } }
 
 #mode { display:inline-grid; place-items:center; min-width:44px; padding:8px; }
+
+.word-import-preview summary { overflow-wrap:anywhere; }
+.formatted-text table, .rich-editor table { border-collapse:collapse; }
+.formatted-text td, .formatted-text th, .rich-editor td, .rich-editor th {
+  padding:6px 10px;
+  border:1px solid var(--line);
+}
+.formatted-text, .rich-editor { overflow-wrap:anywhere; }
+.formatted-text:has(table) { overflow-x:auto; }

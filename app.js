@@ -311,6 +311,7 @@ const pendingMessages = {
   material: 'Criando material…',
   save: 'Salvando rascunho…',
   publish: 'Publicando para alunos…',
+  'import-word': 'Criando materiais do Word…',
   move: 'Atualizando ordem…',
   'rename-lesson': 'Salvando nome da aula…',
   'delete-lesson': 'Excluindo aula…',
@@ -471,6 +472,82 @@ function renderEditorOverview() {
   });
   fitLessonCardTitles(lessons);
   if (!course.length) el('p', lessons, 'Crie a primeira aula pelo menu superior.');
+}
+
+function openWordImport(lesson) {
+  const dialog = el('dialog', document.body, null, 'material-preview');
+  dialog.setAttribute('aria-label', 'Importar Word');
+  el('h2', dialog, 'Importar Word');
+  el('p', dialog, 'Aula: ' + lesson.title);
+  el('p', dialog, 'Cada Título 1 do Word inicia um material. Se não houver Título 1, usamos Título 2. Sem esses títulos, o conteúdo vira um único material.');
+  el('p', dialog, 'Imagens de até 5 MB podem ser reduzidas para salvar. GIFs animados devem ter cerca de 1 MB.', 'muted');
+  const label = el('label', dialog, 'Arquivo Word (.docx)');
+  const fileInput = el('input', label);
+  fileInput.type = 'file';
+  fileInput.accept = '.docx';
+  const status = el('p', dialog, null, 'dialog-status');
+  status.setAttribute('role', 'status');
+  const preview = el('div', dialog, null, 'word-import-preview');
+  const submit = button(dialog, 'Criar materiais como rascunho', saveImport, 'primary');
+  submit.disabled = true;
+  let materials, batchId, reading = 0;
+
+  fileInput.onchange = async () => {
+    const sequence = ++reading;
+    const [file] = fileInput.files;
+    materials = null;
+    submit.disabled = true;
+    preview.replaceChildren();
+    status.textContent = '';
+    if (!file) return;
+    if (!/\.docx$/i.test(file.name) || file.size > 10_000_000) {
+      status.textContent = 'Escolha um arquivo .docx de até 10 MB.';
+      return;
+    }
+    status.textContent = 'Lendo o documento…';
+    try {
+      const {convertWord} = await import('./word-import.mjs');
+      const converted = await convertWord(await file.arrayBuffer(), {
+        filename:file.name,
+        parse:html => new DOMParser().parseFromString(html, 'text/html'),
+        clean:cleanRichText
+      });
+      if (sequence !== reading || !dialog.open) return;
+      const {warnings} = converted;
+      materials = converted.materials;
+      if (materials.length > 50 || new TextEncoder().encode(JSON.stringify(materials)).byteLength > 4_000_000) {
+        materials = null;
+        throw new Error('Divida o Word em arquivos menores. Cada importação aceita até 50 materiais e 4 MB de conteúdo.');
+      }
+      batchId = crypto.randomUUID();
+      status.textContent = '';
+      el('h3', preview, 'Materiais encontrados: ' + materials.length);
+      for (const warning of warnings) el('p', preview, warning, 'muted');
+      for (const material of materials) {
+        const item = el('details', preview, null, 'card');
+        el('summary', item, material.title);
+        const body = el('div', item);
+        for (const block of material.blocks) renderBlock(body, block);
+      }
+      submit.disabled = false;
+    } catch (error) {
+      if (sequence !== reading || !dialog.open) return;
+      status.textContent = 'Não foi possível importar o Word. ' + (error.message || 'Confira o arquivo e tente novamente.');
+    }
+  };
+
+  async function saveImport() {
+    if (!materials || writing) return;
+    fileInput.disabled = submit.disabled = true;
+    if (await commit({kind:'import-word', lessonId:lesson.id, batchId, materials}, 'Materiais do Word criados como rascunho.')) {
+      dialog.close();
+      render();
+    } else if (dialog.open) {
+      fileInput.disabled = submit.disabled = false;
+    }
+  }
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  showDismissibleDialog(dialog);
 }
 
 function newMaterial(lesson) {
@@ -968,6 +1045,7 @@ function render() {
     el('h1', main, lesson.title).tabIndex = -1;
     const actions = el('div', main, null, 'actions');
     button(actions, 'Adicionar material', () => newMaterial(lesson), 'primary');
+    button(actions, 'Importar Word', () => openWordImport(lesson));
     button(actions, 'Renomear aula', () => renameLesson(lesson));
     button(actions, 'Excluir aula', () => confirmDeletion(lesson));
     el('h2', main, 'Módulos da aula');
@@ -1122,7 +1200,7 @@ function imageSource(value) {
 
 function cleanRichText(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const allowed = new Set(['P','DIV','BR','H1','H2','H3','STRONG','B','EM','I','U','SUB','SUP','A','UL','OL','LI','SPAN']);
+  const allowed = new Set(['P','DIV','BR','H1','H2','H3','STRONG','B','EM','I','U','SUB','SUP','A','UL','OL','LI','SPAN','TABLE','THEAD','TBODY','TFOOT','TR','TH','TD','CAPTION']);
   function clean(node) {
     if (node.nodeType === 3) return document.createTextNode(node.textContent);
     const fragment = document.createDocumentFragment();

@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import {JSDOM} from 'jsdom';
+import {build} from 'esbuild';
+import {convertWord} from './word-import.mjs';
+import {memoryStore} from './local-store.mjs';
+
+const dom = new JSDOM('');
+const parser = new dom.window.DOMParser();
+const parse = markup => parser.parseFromString(markup,'text/html');
+const convert = (arrayBuffer, filename = 'Aula de técnica.docx', reduceImage) => convertWord(arrayBuffer, {
+  filename, parse, reduceImage, clean: markup => parse(markup).body
+});
+const paragraph = (text, style = '') => '<w:p>' +
+  (style ? '<w:pPr><w:pStyle w:val="' + style + '"/></w:pPr>' : '') +
+  '<w:r><w:t>' + text + '</w:t></w:r></w:p>';
+const image = '<w:r><w:drawing><wp:inline><wp:docPr id="1" name="Imagem" descr="Teclado musical"/>' +
+  '<a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>' +
+  '</wp:inline></w:drawing></w:r>';
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aAYkAAAAASUVORK5CYII=';
+
+async function word(body, picture = Buffer.from(png,'base64')) {
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="main" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/_rels/document.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/test.png"/></Relationships>');
+  zip.file('word/media/test.png',picture);
+  zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' + body + '</w:body></w:document>');
+  return zip.generateAsync({type:'arraybuffer'});
+}
+
+test('converte títulos repetidos, tabelas, imagens e texto na ordem do Word', async () => {
+  const output = await convert(await word(
+    paragraph('Ritmo','Heading1') + paragraph('Vamos começar','Heading2') +
+    '<w:p><w:r><w:t>Antes</w:t></w:r>' + image + '<w:r><w:t>Depois</w:t></w:r></w:p>' +
+    '<w:tbl><w:tr><w:tc>' + paragraph('Célula') + '</w:tc></w:tr></w:tbl>' +
+    paragraph('Ritmo','Heading1') + paragraph('Segundo material')
+  ));
+  assert.deepEqual(output.materials.map(item=>item.title),['Ritmo','Ritmo']);
+  const [before, picture, after] = output.materials[0].blocks;
+  assert.match(before.body,/<h2>Vamos começar<\/h2>/);
+  assert.match(before.body,/Antes/);
+  assert.deepEqual(picture,{type:'Imagem',body:'data:image/png;base64,'+png,alt:'Teclado musical'});
+  assert.match(after.body,/Depois.*<table>.*Célula/s);
+  assert.match(output.materials[1].blocks[0].body,/Segundo material/);
+});
+
+test('trata documentos sem Título 1, vazios, corrompidos e com imagem grande', async () => {
+  assert.deepEqual((await convert(await word(paragraph('Som','Heading2') + paragraph('Conteúdo')))).materials.map(item=>item.title),['Som']);
+  assert.equal((await convert(await word(paragraph('Conteúdo')))).materials[0].title,'Aula de técnica');
+  await assert.rejects(convert(await word('')), /não tem texto/);
+  await assert.rejects(convert(new ArrayBuffer(5)));
+  await assert.rejects(convert(await word('<w:p>'+image+'</w:p>',Buffer.alloc(5_000_001))),/excede 5 MB/);
+  const optimized = await convert(await word('<w:p>'+image+'</w:p>',Buffer.alloc(5_000_000)), undefined, async source => {
+    assert.ok(source.startsWith('data:image/png;base64,'));
+    return 'data:image/png;base64,' + png;
+  });
+  assert.equal(optimized.materials[0].blocks[0].body, 'data:image/png;base64,' + png);
+  assert.match(optimized.warnings.join(' '),/reduzidas/);
+});
+
+test('só professor importa; lote inválido é atômico e reenvio não duplica', async () => {
+  const bundle = await build({entryPoints:['course.mjs'],bundle:true,write:false,format:'esm',platform:'node'});
+  const {handleCourse} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+  const memory = memoryStore();
+  const store = {read:()=>memory.read('course'),write:(data,etag)=>memory.write('course',data,etag)};
+  const teacher = {id:'professor',email:'Professor',roles:['editor']};
+  const student = {id:'aluno',email:'Aluno',roles:[]};
+  const call = (user, body) => handleCourse(new Request('https://local.test/api/course', body
+    ? {method:'POST',body:JSON.stringify(body)} : undefined),user,store);
+  const lessonId = 'ritmo';
+  const batchId = '55f6d222-64f9-4c45-b201-3e6b647adfc0';
+  const {materials} = await convert(await word(paragraph('Pulso','Heading1') + paragraph('Primeiro') +
+    paragraph('Pausa','Heading1') + paragraph('Segundo') + '<w:p>' + image + '</w:p>'));
+  const action = {kind:'import-word', lessonId, batchId, materials};
+  assert.equal((await call(student,action)).status,403);
+  assert.equal((await call(teacher,{...action,materials:[...materials,{title:'Inválido',blocks:[]}]})).status,400);
+  assert.equal(await memory.read('course'),null);
+  const results = await Promise.all([call(teacher,action),call(teacher,action)]);
+  assert.ok(results.every(result=>result.ok));
+  const {editorCourse} = await (await call(teacher)).json();
+  const imported = editorCourse[0].materials.filter(item=>item.id.startsWith(batchId));
+  assert.deepEqual(imported.map(({title,published})=>[title,published]),[['Pulso',false],['Pausa',false]]);
+  assert.equal(imported[0].versions[0].description,'Importado do Word.');
+  assert.ok(!(await (await call(student)).json()).course[0].materials.some(item=>item.id.startsWith(batchId)));
+  const publish = await call(teacher,{kind:'publish',lessonId,id:imported[1].id,base:1,cursor:1});
+  assert.equal(publish.status,200);
+  const visible = (await (await call(student)).json()).course[0].materials.find(item=>item.id===imported[1].id);
+  assert.equal(visible.blocks.find(block=>block.type==='Imagem').body,'data:image/png;base64,'+png);
+});

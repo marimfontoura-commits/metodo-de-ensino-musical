@@ -57,6 +57,35 @@ function update(course, action, author) {
     return;
   }
   if (!lesson) return 'Aula indisponível.';
+  if (kind === 'import-word') {
+    const {batchId, materials} = action;
+    if (typeof batchId !== 'string' || !/^[0-9a-f-]{36}$/i.test(batchId) ||
+        !Array.isArray(materials) || !materials.length || materials.length > 50) {
+      return 'Importe entre 1 e 50 materiais por arquivo.';
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(materials)).byteLength;
+    if (bytes > 4_000_000) return 'A importação excede 4 MB. Divida o Word em arquivos menores.';
+    if (!materials.every(material => typeof material?.title === 'string' && material.title.trim() &&
+        material.title.length <= 250 && Array.isArray(material.blocks) && material.blocks.length &&
+        material.blocks.every(block => typeof block?.body === 'string' && block.body.trim() &&
+          (block.type === 'Texto' && block.bodyFormat === 'html' || block.type === 'Imagem' &&
+            block.body.startsWith('data:image/') && imageSource(block.body) &&
+            typeof block.alt === 'string' && (block.caption === undefined || typeof block.caption === 'string'))))) {
+      return 'Revise os materiais importados.';
+    }
+    const additions = materials.map(({title, blocks}, index) => ({
+      id:batchId + '-' + index,
+      published:null,
+      versions:[version({title:title.trim(),blocks}, 1, 'Importado do Word.', author)]
+    }));
+    const existing = new Set(lesson.materials.map(material => material.id));
+    if (additions.some(material => existing.has(material.id))) {
+      if (additions.every(material => existing.has(material.id))) return;
+      return 'A importação já foi registrada parcialmente. Confira os materiais da aula.';
+    }
+    lesson.materials.push(...additions);
+    return;
+  }
   const index = lesson.materials.findIndex(entry => entry.id === id);
   const item = lesson.materials[index];
   if (kind === 'material') {
