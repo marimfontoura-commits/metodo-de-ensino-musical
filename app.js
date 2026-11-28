@@ -43,7 +43,9 @@ let draftBaseline = "";
 let draftCursor = 0;
 let notice;
 const openLessons = new Set(['aula1']);
-const types = ['Texto', 'Vídeo', 'Atividade', 'Embed', 'Imagem', 'Divisor', 'Piano', 'Pauta musical', 'Questão musical'];
+let libraryTools = [];
+let libraryLessons = [];
+const types = ['Texto', 'Vídeo', 'Atividade', 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
 
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
@@ -190,6 +192,16 @@ window.addEventListener('message', event => {
 });
 
 function renderBlock(parent, block, showToolOnly = false) {
+  if (block.type === 'Ferramenta da biblioteca') {
+    const tool = libraryTools.find(entry => entry.id === block.body);
+    const resource = canEdit && editing ? tool?.draft ?? tool?.published : tool?.published;
+    if (!resource) { el('p', parent, 'Ferramenta indisponível.', 'muted'); return; }
+    const card = el('div', parent, null, 'card library-tool-block');
+    toolBadge(card,resource);
+    el('strong',card,resource.name);
+    button(card,'Abrir ferramenta',()=>openToolResource('library:' + tool.id,resource.name,{...resource,type:'Embed'}));
+    return;
+  }
   if (isMusicType(block.type)) { mountMusic(el('div', parent), block); return; }
   if (block.type === 'Divisor') { el('hr', parent, null, 'content-divider'); return; }
   if (!showToolOnly && block.type === 'Embed' && block.toolEnabled && block.toolOnly) return;
@@ -474,6 +486,29 @@ function renderEditorOverview() {
   if (!course.length) el('p', lessons, 'Crie a primeira aula pelo menu superior.');
 }
 
+function needsImageDescription(block) {
+  return block.type === 'Imagem' && block.decorative !== true && !block.alt?.trim();
+}
+
+function imageDescriptionFields(parent, block, onChange) {
+  const alt = field(parent, 'Texto alternativo', block.alt ?? '', value => {
+    block.alt = value;
+    onChange();
+  });
+  alt.classList.add('image-alt-input');
+  alt.disabled = block.decorative === true;
+  const decorative = el('label', parent, null, 'image-decorative-option');
+  const checkbox = el('input', decorative);
+  checkbox.type = 'checkbox';
+  checkbox.checked = block.decorative === true;
+  el('span', decorative, 'Imagem decorativa');
+  checkbox.onchange = () => {
+    block.decorative = checkbox.checked;
+    alt.disabled = checkbox.checked;
+    onChange();
+  };
+}
+
 function openWordImport(lesson) {
   const dialog = el('dialog', document.body, null, 'material-preview');
   dialog.setAttribute('aria-label', 'Importar Word');
@@ -481,7 +516,7 @@ function openWordImport(lesson) {
   el('p', dialog, 'Aula: ' + lesson.title);
   el('p', dialog, 'Cada Título 1 do Word inicia um material. Se não houver Título 1, usamos Título 2. Sem esses títulos, o conteúdo vira um único material.');
   el('p', dialog, 'Imagens de até 5 MB podem ser reduzidas para salvar. GIFs animados devem ter cerca de 1 MB.', 'muted');
-  const label = el('label', dialog, 'Arquivo Word (.docx)');
+  const label = el('label', dialog, 'Arquivo Word (.docx, até 25 MB)');
   const fileInput = el('input', label);
   fileInput.type = 'file';
   fileInput.accept = '.docx';
@@ -490,23 +525,30 @@ function openWordImport(lesson) {
   const preview = el('div', dialog, null, 'word-import-preview');
   const submit = button(dialog, 'Criar materiais como rascunho', saveImport, 'primary');
   submit.disabled = true;
-  let materials, batchId, reading = 0;
+  let materials, batches, planning, finished = 0, reading = 0, importing = false;
 
   fileInput.onchange = async () => {
     const sequence = ++reading;
     const [file] = fileInput.files;
-    materials = null;
+    materials = batches = null;
+    finished = 0;
     submit.disabled = true;
     preview.replaceChildren();
     status.textContent = '';
     if (!file) return;
-    if (!/\.docx$/i.test(file.name) || file.size > 10_000_000) {
-      status.textContent = 'Escolha um arquivo .docx de até 10 MB.';
+    if (!/\.docx$/i.test(file.name)) {
+      status.textContent = 'Escolha um arquivo Word no formato .docx.';
+      return;
+    }
+    if (file.size > 25_000_000) {
+      status.textContent = 'Este Word passa de 25 MB. Divida o documento pelos títulos, salve como Parte A, Parte B e assim por diante, e importe cada arquivo na mesma aula.';
+
       return;
     }
     status.textContent = 'Lendo o documento…';
     try {
-      const {convertWord} = await import('./word-import.mjs');
+      const {convertWord, planWordBatches} = await import('./word-import.mjs');
+      planning = planWordBatches;
       const converted = await convertWord(await file.arrayBuffer(), {
         filename:file.name,
         parse:html => new DOMParser().parseFromString(html, 'text/html'),
@@ -515,19 +557,31 @@ function openWordImport(lesson) {
       if (sequence !== reading || !dialog.open) return;
       const {warnings} = converted;
       materials = converted.materials;
-      if (materials.length > 50 || new TextEncoder().encode(JSON.stringify(materials)).byteLength > 4_000_000) {
-        materials = null;
-        throw new Error('Divida o Word em arquivos menores. Cada importação aceita até 50 materiais e 4 MB de conteúdo.');
-      }
-      batchId = crypto.randomUUID();
+      const planned = planning(materials);
+      materials = planned.flat();
+      if (planned.length > 1) el('p',preview,'A importação será enviada em ' + planned.length + ' partes automaticamente. A ordem dos materiais será mantida.','muted');
       status.textContent = '';
       el('h3', preview, 'Materiais encontrados: ' + materials.length);
       for (const warning of warnings) el('p', preview, warning, 'muted');
       for (const material of materials) {
         const item = el('details', preview, null, 'card');
-        el('summary', item, material.title);
+        const title = el('summary', item, material.title);
         const body = el('div', item);
-        for (const block of material.blocks) renderBlock(body, block);
+        function updateImageCount() {
+          const pending = material.blocks.filter(needsImageDescription).length;
+          title.textContent = material.title + (pending ? ' · ' + pending + (pending === 1 ? ' imagem a revisar' : ' imagens a revisar') : '');
+        }
+        updateImageCount();
+        for (const block of material.blocks) {
+          if (block.type !== 'Imagem') { renderBlock(body, block); continue; }
+          const image = el('section', body, null, 'word-image-review');
+          renderBlock(image, block);
+          imageDescriptionFields(image, block, () => {
+            const img = image.querySelector('img');
+            if (img) img.alt = block.decorative ? '' : block.alt;
+            updateImageCount();
+          });
+        }
       }
       submit.disabled = false;
     } catch (error) {
@@ -538,14 +592,36 @@ function openWordImport(lesson) {
 
   async function saveImport() {
     if (!materials || writing) return;
+    try {
+      batches ??= planning(materials).map(items => ({id:crypto.randomUUID(), materials:structuredClone(items)}));
+    } catch (error) { status.textContent = error.message; return; }
     fileInput.disabled = submit.disabled = true;
-    if (await commit({kind:'import-word', lessonId:lesson.id, batchId, materials}, 'Materiais do Word criados como rascunho.')) {
-      dialog.close();
-      render();
-    } else if (dialog.open) {
-      fileInput.disabled = submit.disabled = false;
+    importing = true;
+    const close = dialog.querySelector('.dialog-toolbar button');
+    close.disabled = true;
+    for (const input of preview.querySelectorAll('input')) input.disabled = true;
+    for (; finished < batches.length; finished++) {
+      const batch = batches[finished];
+      status.textContent = 'Importando parte ' + (finished + 1) + ' de ' + batches.length + '…';
+      if (!await commit({kind:'import-word',lessonId:lesson.id,batchId:batch.id,materials:batch.materials},
+          'Parte ' + (finished + 1) + ' de ' + batches.length + ' importada.')) {
+        if (dialog.open) {
+          status.textContent += ' Partes concluídas: ' + finished + '. Tente novamente para retomar.';
+          submit.textContent = 'Retomar importação';
+          submit.disabled = false;
+          close.disabled = false;
+        }
+        importing = false;
+        render();
+        return;
+      }
     }
+    importing = false;
+    dialog.close();
+    render();
+    announce('Materiais do Word criados como rascunho.');
   }
+  dialog.addEventListener('cancel',event => { if (importing) event.preventDefault(); });
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
   showDismissibleDialog(dialog);
 }
@@ -656,6 +732,17 @@ function renderEditor(lesson, material) {
     };
     if (isMusicType(block.type)) {
       mountMusic(el('div', card), block, true);
+    } else if (block.type === 'Ferramenta da biblioteca') {
+      const label = el('label',card,'Ferramenta');
+      const select = el('select',label);
+      el('option',select,'Selecione uma ferramenta').value = '';
+      for (const item of libraryTools) el('option',select,item.draft?.name ?? item.published.name).value = item.id;
+      if (block.body && !libraryTools.some(item => item.id === block.body)) {
+        el('option',select,'Ferramenta indisponível').value = block.body;
+      }
+      select.value = block.body;
+      select.onchange = () => { block.body = select.value; };
+      if (!libraryTools.length) el('p',card,'Cadastre um recurso em Ferramentas → Nova ferramenta.','muted');
     } else if (block.type === 'Divisor') {
       el('hr', card, null, 'content-divider');
     } else if (block.type === 'Texto') {
@@ -701,12 +788,7 @@ function renderEditor(lesson, material) {
         finally { indicator.remove(); upload.disabled = false; upload.value = ''; }
       };
       el('small', card, 'PNG, JPEG, WebP ou GIF, até 1 MB. A imagem mantém sua proporção.');
-      field(card, 'Texto alternativo', block.alt ?? '', value => { block.alt = value; });
-      const decorative = el('label', card, 'Imagem decorativa ');
-      const checkbox = el('input', decorative);
-      checkbox.type = 'checkbox';
-      checkbox.checked = block.decorative === true;
-      checkbox.onchange = () => { block.decorative = checkbox.checked; };
+      imageDescriptionFields(card, block, refresh);
       field(card, 'Legenda (opcional)', block.caption ?? '', value => { block.caption = value; });
       refresh();
     } else {
@@ -800,15 +882,25 @@ function renderEditor(lesson, material) {
   }, 'primary');
   if (latest && publishedVersion !== latest.number) {
     button(versionActions, 'Publicar v' + latest.number + ' para alunos', async () => {
+      const missing = latest.content.blocks.findIndex(needsImageDescription);
+      if (missing >= 0) {
+        const message = 'A imagem do bloco ' + (missing + 1) + ' precisa de texto alternativo ou da marcação de decorativa. Salve a correção antes de publicar.';
+        feedback.textContent = message;
+        if (draftFingerprint() !== draftBaseline) return;
+        const alt = main.querySelector('[data-block-index="' + missing + '"] .image-alt-input');
+        if (alt) alt.focus();
+        return;
+      }
       if (await commit({...target,kind:'publish',base:latest.number,cursor:material.versionCursor ?? latest.number}, 'Versão publicada.')) render();
     });
   }
   for (const entry of [...material.versions].reverse()) {
     const row = el('div', versionPanel, null, 'version-row');
     const header = el('div', row, null, 'version-row-header');
+    const info = el('div', header, null, 'version-info');
+    el('p', info, 'v' + entry.number + (entry.number === publishedVersion ? ' · Publicada' : '') + ' · ' + entry.description);
+    el('small', info, entry.author + ' · ' + new Date(entry.date).toLocaleString('pt-BR'));
     renderVersionMenu(header, lesson, material, entry);
-    el('p', header, 'v' + entry.number + (entry.number === publishedVersion ? ' · Publicada' : '') + ' · ' + entry.description);
-    el('small', row, entry.author + ' · ' + new Date(entry.date).toLocaleString('pt-BR'));
     button(row, 'Ver v' + entry.number, () => showVersion(entry, () => {
       draft.title = entry.content.title;
       draft.blocks = structuredClone(entry.content.blocks);
@@ -1170,7 +1262,7 @@ const loadProgress = studentAccount ? fetch('/api/progress').then(async response
   if (!response.ok) throw new Error(data.error);
   completed = data.completed;
 }) : Promise.resolve();
-Promise.all([requestCourse(), loadProgress]).then(() => {
+Promise.all([requestCourse(), loadProgress, requestToolLibrary().catch(() => {})]).then(() => {
   editing = canEdit;
   course = editing ? editorCourse : liveCourse;
   if (!editing) readRoute();
@@ -1193,6 +1285,7 @@ Promise.all([requestCourse(), loadProgress]).then(() => {
 function imageSource(value) {
   if (typeof value !== 'string') return null;
   const source = value.trim();
+  if (/^\/api\/word-image\?id=[a-f0-9]{64}$/.test(source)) return source;
   if (/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/.test(source)) return source.length <= 1400000 ? source : null;
   try { const url = new URL(source); return url.protocol === 'https:' ? url.href : null; } catch { return null; }
 }
@@ -1458,10 +1551,141 @@ function renderToolIdentityPicker(parent,block) {
 }
 const toolSessions = new Map();
 
+async function requestToolLibrary(action) {
+  const response = await fetch('/api/tools', action && {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(action)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Não foi possível acessar a biblioteca de ferramentas.');
+  libraryTools = data.tools;
+  libraryLessons = data.lessons ?? [];
+}
+
+function openLibraryToolEditor(entry) {
+  const initial = entry?.draft ?? {name:'',description:'',body:'',scope:'private',lessonIds:[],materialIds:[]};
+  const draftTool = structuredClone(initial);
+  const dialog = el('dialog',document.body,null,'material-preview tool-editor');
+  dialog.setAttribute('aria-label',entry ? 'Editar ferramenta' : 'Nova ferramenta');
+  el('h2',dialog,entry ? 'Editar ferramenta' : 'Nova ferramenta');
+  const form = el('form',dialog);
+  field(form,'Nome',draftTool.name,value => { draftTool.name=value; }).maxLength=120;
+  field(form,'Descrição (opcional)',draftTool.description,value => { draftTool.description=value; }).maxLength=300;
+  const source = field(form,'Link HTTPS ou código HTML',draftTool.body,value => { draftTool.body=value; },true);
+  source.maxLength=1_000_000;
+  renderToolIdentityPicker(form,draftTool);
+  const scope = el('select',el('label',form,'Disponibilidade'));
+  for (const [value,label] of [['private','Somente professor'],['course','Toda a trilha'],['selected','Aulas ou módulos selecionados']]) {
+    el('option',scope,label).value = value;
+  }
+  scope.value = draftTool.scope;
+  const targets = el('fieldset',form,null,'tool-targets');
+  el('legend',targets,'Conteúdos vinculados');
+  const selections = {lessonIds:new Set(draftTool.lessonIds),materialIds:new Set(draftTool.materialIds)};
+  function target(parent,title,key,id) {
+    const label = el('label',parent,null,'lesson-access-option');
+    const check = el('input',label);
+    check.type='checkbox';
+    check.checked=selections[key].has(id);
+    check.onchange=()=> check.checked ? selections[key].add(id) : selections[key].delete(id);
+    el('span',label,title);
+  }
+  for (const lesson of libraryLessons) {
+    target(targets,lesson.title,'lessonIds',lesson.id);
+    const modules = el('div',targets,null,'tool-target-modules');
+    for (const item of lesson.materials) target(modules,item.title,'materialIds',item.id);
+  }
+  if (!libraryLessons.length) el('p',targets,'Cadastre uma aula para vincular esta ferramenta.','muted');
+  scope.onchange=()=> { draftTool.scope=scope.value; targets.hidden=scope.value!=='selected'; };
+  scope.onchange();
+  const status = el('p',form,null,'dialog-status');
+  status.setAttribute('role','status');
+  const actions = el('div',form,null,'actions');
+  button(actions,'Testar ferramenta',()=>{
+    if (!draftTool.body.trim()) { source.focus(); return; }
+    openToolResource('tool-editor-preview',draftTool.name.trim() || 'Prévia da ferramenta',{...draftTool,type:'Embed'},false);
+  });
+  const id = entry?.id ?? crypto.randomUUID();
+  const save = button(actions,'Salvar rascunho',()=>saveTool('save'));
+  const publish = button(actions,'Publicar',()=>saveTool('publish'),'primary');
+  async function saveTool(action) {
+    if (save.disabled) return;
+    save.disabled=publish.disabled=true;
+    status.textContent='';
+    try {
+      for (const key of Object.keys(selections)) {
+        const available = key === 'lessonIds' ? libraryLessons.map(lesson=>lesson.id)
+          : libraryLessons.flatMap(lesson=>lesson.materials.map(item=>item.id));
+        draftTool[key]=available.filter(value=>selections[key].has(value));
+      }
+      await requestToolLibrary({action,id,revision:entry?.revision,draft:draftTool});
+      dialog.close();
+      if (!main.querySelector('.material-title-input')) render();
+      announce(action==='publish'?'Ferramenta publicada.':'Rascunho da ferramenta salvo.');
+      openTools();
+    } catch (error) { status.textContent=error.message; }
+    finally { save.disabled=publish.disabled=false; }
+  }
+  form.onsubmit=event=>event.preventDefault();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+}
+
+function renderLibraryTool(list,entry,contextLesson) {
+  const tool = canEdit ? entry.draft : entry.published;
+  const row = el('div',list,null,'tool-library-row');
+  const open = button(row,'',()=> {
+    document.querySelector('#panel').close();
+    openToolResource('library:' + entry.id,tool.name,{...tool,type:'Embed'});
+  },'tool-library-entry');
+  open.setAttribute('aria-label','Abrir ferramenta: '+tool.name);
+  toolBadge(open,tool);
+  const info = el('span',open,null,'tool-entry-info');
+  el('strong',info,tool.name);
+  if (tool.description) el('small',info,tool.description);
+  if (contextLesson && (tool.lessonIds.includes(contextLesson) || tool.materialIds.includes(selected))) el('small',info,'Neste contexto','tool-context');
+  if (!canEdit) return;
+  const scope = {private:'Somente professor',course:'Toda a trilha',selected:'Conteúdos selecionados'};
+  el('small',info,(entry.published ? 'Publicado' : 'Rascunho') + ' · ' + scope[tool.scope]);
+  const actions = el('div',row,null,'tool-item-actions');
+  button(actions,'Editar',()=>{
+    document.querySelector('#panel').close();
+    openLibraryToolEditor(entry);
+  });
+  const menu = el('details',actions,null,'version-menu');
+  const trigger = el('summary',menu,'⋯','icon-control');
+  trigger.setAttribute('aria-label','Opções de '+tool.name);
+  const options = el('div',menu,null,'version-menu-actions');
+  if (entry.published) button(options,'Despublicar',()=>manage('unpublish'));
+  button(options,'Excluir',()=>manage('delete'),'danger-action');
+  async function manage(action) {
+    menu.open=false;
+    const question = action==='delete' ? 'Excluir esta ferramenta? Ela ficará indisponível nos materiais vinculados.' : 'Despublicar esta ferramenta?';
+    if (!window.confirm(question)) return;
+    try {
+      await requestToolLibrary({action,id:entry.id,revision:entry.revision});
+      document.querySelector('#panel').close();
+      const key = 'library:' + entry.id;
+      toolSessions.get(key)?.dialog.remove();
+      toolSessions.delete(key);
+      if (!main.querySelector('.material-title-input')) render();
+      openTools();
+    } catch (error) {
+      const status = document.querySelector('#panel .tool-library-status');
+      if (status) status.textContent=error.message;
+    }
+  }
+}
+
 function openTools() {
   const panel = document.querySelector('#panel');
   panel.replaceChildren();
-  el('h2', panel, 'Ferramentas');
+  const heading = el('div',panel,null,'lesson-toolbar');
+  el('h2', heading, 'Ferramentas');
+  if (canEdit) button(heading,'Nova ferramenta',()=>{
+    panel.close();
+    openLibraryToolEditor();
+  },'primary');
+  el('p', panel, null, 'tool-library-status dialog-status').setAttribute('role','status');
   const search = field(panel, 'Buscar ferramenta', '', () => fill());
   search.type = 'search';
   search.placeholder = 'Nome da ferramenta ou aula';
@@ -1488,7 +1712,7 @@ function openTools() {
   const signatures = new Map(entries.map(({material, index, block, name}) =>
     [material.id + ':' + index, JSON.stringify([block, name])]));
   for (const [key, session] of toolSessions) {
-    if (signatures.get(key) === session.signature) continue;
+    if (key.startsWith('library:') || signatures.get(key) === session.signature) continue;
     session.dialog.remove();
     toolSessions.delete(key);
   }
@@ -1496,6 +1720,14 @@ function openTools() {
   function fill() {
     list.replaceChildren();
     const term = search.value.trim().toLocaleLowerCase('pt-BR');
+    const favorites = entry => {
+      const tool = entry.draft ?? entry.published;
+      return Number(tool.lessonIds.includes(contextLesson) || (!studentLessonId && tool.materialIds.includes(selected)));
+    };
+    for (const entry of [...libraryTools].sort((a,b)=>favorites(b)-favorites(a))) {
+      const tool = entry.draft ?? entry.published;
+      if ([tool.name,tool.description].join(' ').toLocaleLowerCase('pt-BR').includes(term)) renderLibraryTool(list,entry,contextLesson);
+    }
     for (const {lesson, material, block, index, name, currentDraft, relevant} of entries) {
       if (![name, lesson.title, material.title].join(' ').toLocaleLowerCase('pt-BR').includes(term)) continue;
       const row = el('div', list, null, 'tool-library-row');
@@ -1527,9 +1759,12 @@ function openTools() {
   search.focus();
 }
 
-function openToolResource(key, name, block) {
+function openToolResource(key, name, block, retain = true) {
+  const signature = JSON.stringify([block,name]);
   const saved = toolSessions.get(key);
-  if (saved) { showDismissibleDialog(saved.dialog); return; }
+  if (saved?.signature === signature) { showDismissibleDialog(saved.dialog); return; }
+  saved?.dialog.remove();
+  toolSessions.delete(key);
   const dialog = el('dialog', document.body, null, 'material-preview tool-consultation');
   dialog.setAttribute('aria-label', name);
   const body = el('div', dialog, null, 'tool-modal-body');
@@ -1537,9 +1772,9 @@ function openToolResource(key, name, block) {
   const frame = body.querySelector('iframe');
   if (frame) { frame.loading = 'eager'; frame.title = name; }
   const footer = el('div', dialog, null, 'tool-modal-footer');
-  button(footer, 'Todas as ferramentas', () => {
+  if (retain) button(footer, 'Todas as ferramentas', () => {
     dialog.close();
-    openTools();
+    if (retain) openTools();
   });
   showDismissibleDialog(dialog);
   const toolbar = dialog.querySelector('.dialog-toolbar');
@@ -1556,7 +1791,8 @@ function openToolResource(key, name, block) {
   dialog.addEventListener('close', () => {
     if (!document.querySelector('dialog[open]')) document.querySelector('#tools').focus();
   });
-  toolSessions.set(key, {dialog, signature:JSON.stringify([block, name])});
+  if (retain) toolSessions.set(key, {dialog,signature});
+  else dialog.addEventListener('close',()=>dialog.remove(),{once:true});
 }
 
 let draggedBlock = null;
@@ -1756,7 +1992,7 @@ function renderMaterialTitle() {
   const row = el('div',main,null,'material-title-row');
   const heading = el('h1',row,draft.title || 'Material sem título');
   heading.tabIndex = -1;
-  const pencil = button(row,'',startEditing,'edit-material-title');
+  const pencil = button(row,'',startEditing,'icon-control edit-material-title');
   pencil.setAttribute('aria-label','Editar título do material');
   pencil.title = 'Editar título do material';
   pencil.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
@@ -1844,7 +2080,8 @@ function openPagePreview() {
 
 function renderVersionMenu(parent,lesson,material,entry) {
   const menu=el('details',parent,null,'version-menu');
-  const summary=el('summary',menu,'⋯');
+  const summary=el('summary',menu,'⋯','icon-control');
+  summary.title = 'Opções da versão ' + entry.number;
   summary.setAttribute('aria-label','Opções da versão '+entry.number);
   const actions=el('div',menu,null,'version-menu-actions');
   const remove=button(actions,'Excluir versão',()=>{
@@ -1859,6 +2096,19 @@ function renderVersionMenu(parent,lesson,material,entry) {
     if(menu.open) document.querySelectorAll('.version-menu').forEach(other=>{if(other!==menu)other.open=false;});
   };
 }
+document.addEventListener('click', event => {
+  const menu = document.querySelector('.version-menu[open]');
+  if (menu && !menu.contains(event.target)) menu.open = false;
+});
+document.addEventListener('keydown', event => {
+  const menu = event.target.closest?.('.version-menu[open]');
+  if (event.key === 'Escape' && menu) {
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }
+});
+
 function confirmVersionDeletion(lesson,material,entry) {
   const dialog=el('dialog',document.body,null,'material-preview version-delete-dialog');
   dialog.setAttribute('aria-labelledby','delete-version-title');

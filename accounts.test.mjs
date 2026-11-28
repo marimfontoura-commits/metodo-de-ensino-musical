@@ -91,6 +91,41 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   assert.deepEqual(await visible(anaActive),['aula-1','aula-2','aula-3','aula-4']);
   assert.deepEqual(new Set((await (await call('progress',null,anaActive)).json()).completed),new Set(['pulso','pausa']));
 
+  await assign('ana.silva',anaId,['aula-2']);
+  await assign('leo',leoId,['aula-1']);
+  const toolId = 'f8c34618-5b5d-4c75-9b78-75f7c87eec58';
+  const tool = {name:'Metrônomo',description:'Prática',body:'https://example.com/metronomo',
+    scope:'selected',lessonIds:['aula-2'],materialIds:[]};
+  const toolChange = (action,revision,draft,cookie=teacher) => call('tools',{action,id:toolId,revision,draft},cookie);
+  const studentTools = async cookie => (await (await call('tools',null,cookie)).json()).tools;
+  assert.equal((await toolChange('publish',null,tool,anaActive)).status,403);
+  const savedTool = (await (await toolChange('save',null,tool)).json()).tools[0];
+  assert.deepEqual(await studentTools(anaActive),[]);
+  const publicTool = (await (await toolChange('publish',savedTool.revision,tool)).json()).tools[0];
+  assert.equal((await studentTools(anaActive))[0].published.name,'Metrônomo');
+  assert.deepEqual(await studentTools(leoActive),[]);
+  assert.equal((await toolChange('save',savedTool.revision,tool)).status,409);
+  const revisedTool = (await (await toolChange('save',publicTool.revision,{...tool,name:'Pulso'})).json()).tools[0];
+  assert.equal((await studentTools(anaActive))[0].published.name,'Metrônomo');
+  const hiddenTool = (await (await toolChange('unpublish',revisedTool.revision)).json()).tools[0];
+  assert.deepEqual(await studentTools(anaActive),[]);
+  assert.ok((await toolChange('delete',hiddenTool.revision)).ok);
+  const imageImport = await call('course',{kind:'import-word',lessonId:'aula-2',
+    batchId:'f9bc6cd8-0bf5-44bd-97ac-872519dddd39',materials:[{title:'Ilustração',blocks:[
+      {type:'Imagem',body:'data:image/png;base64,iVBORw0KGgo=',alt:'Exemplo'}
+    ]}]},teacher);
+  const imageCourse = (await imageImport.json()).editorCourse;
+  const importedImage = imageCourse.find(lesson=>lesson.id==='aula-2').materials.at(-1);
+  const asset = importedImage.blocks[0].body;
+  assert.match(asset,/^\/api\/word-image\?id=/);
+  const imagePath = asset.slice('/api/'.length);
+  assert.equal((await call(imagePath,null,teacher)).headers.get('content-type'),'image/png');
+  assert.equal((await call(imagePath,null,anaActive)).status,404);
+  assert.ok((await call('course',{kind:'publish',lessonId:'aula-2',id:importedImage.id,base:1},teacher)).ok);
+  assert.equal((await call(imagePath,null,anaActive)).status,200);
+  assert.equal((await call(imagePath,null,leoActive)).status,404);
+  await assign('ana.silva',anaId,null);
+
   const replacement = 'nova senha inicial de Ana';
   const reset = await call('students',{action:'reset',username:'ana.silva',id:anaId,password:replacement},teacher);
   assert.equal(reset.status,200);

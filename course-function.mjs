@@ -2,7 +2,7 @@ import { getStore } from '@netlify/blobs';
 import { handleCourse } from './course.mjs';
 import { handleMusicRequest } from './accounts.mjs';
 
-export const config = {path:['/api/course','/api/session','/api/students','/api/progress']};
+export const config = {path:['/api/course','/api/session','/api/students','/api/progress','/api/tools','/api/word-image']};
 
 function openStore(name) {
   const blob = getStore({name, consistency:'strong'});

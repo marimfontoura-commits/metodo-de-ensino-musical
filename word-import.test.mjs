@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import {JSDOM} from 'jsdom';
 import {build} from 'esbuild';
-import {convertWord} from './word-import.mjs';
+import {convertWord, planWordBatches} from './word-import.mjs';
 import {memoryStore} from './local-store.mjs';
 
 const dom = new JSDOM('');
@@ -84,8 +84,31 @@ test('só professor importa; lote inválido é atômico e reenvio não duplica',
   assert.deepEqual(imported.map(({title,published})=>[title,published]),[['Pulso',false],['Pausa',false]]);
   assert.equal(imported[0].versions[0].description,'Importado do Word.');
   assert.ok(!(await (await call(student)).json()).course[0].materials.some(item=>item.id.startsWith(batchId)));
+  const metadata = {kind:'publish',lessonId,id:imported[1].id,base:1,cursor:1};
+  const originalBlocks = imported[1].blocks;
+  const imageWithoutAlt = {...originalBlocks.find(block=>block.type==='Imagem'),alt:''};
+  const importAnother = (batchId, decorative) => call(teacher,{...action,batchId,materials:[
+    {title:'Imagem sem descrição',blocks:[{...imageWithoutAlt,decorative}]}
+  ]});
+  const plainBatch = '55f6d222-64f9-4c45-b201-3e6b647adfc1';
+  const decorativeBatch = '55f6d222-64f9-4c45-b201-3e6b647adfc2';
+  assert.ok((await importAnother(plainBatch,false)).ok);
+  assert.ok((await importAnother(decorativeBatch,true)).ok);
+  assert.equal((await call(teacher,{...metadata,id:plainBatch+'-0'})).status,400);
+  assert.equal((await call(teacher,{...metadata,id:decorativeBatch+'-0'})).status,200);
   const publish = await call(teacher,{kind:'publish',lessonId,id:imported[1].id,base:1,cursor:1});
   assert.equal(publish.status,200);
   const visible = (await (await call(student)).json()).course[0].materials.find(item=>item.id===imported[1].id);
   assert.equal(visible.blocks.find(block=>block.type==='Imagem').body,'data:image/png;base64,'+png);
+});
+
+
+test('divide um Word grande em partes sem mudar a ordem dos blocos e dos materiais', () => {
+  const blocks = ['a','b','c'].map(letter=>({type:'Texto',body:letter.repeat(750)}));
+  const materials = [{title:'Introdução',blocks},{title:'Prática',blocks:[blocks[0]]}];
+  const batches = planWordBatches(materials,1600);
+  assert.deepEqual(batches.flat().map(item=>item.title),['Introdução · Parte 1','Introdução · Parte 2','Introdução · Parte 3','Prática']);
+  assert.deepEqual(batches.flat().flatMap(item=>item.blocks),[...blocks,blocks[0]]);
+  assert.ok(batches.every(batch=>new TextEncoder().encode(JSON.stringify(batch)).byteLength<=1600));
+  assert.deepEqual(planWordBatches(Array.from({length:51},()=>materials[1])).map(batch=>batch.length),[50,1]);
 });

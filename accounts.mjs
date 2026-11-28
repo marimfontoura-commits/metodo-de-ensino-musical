@@ -1,3 +1,5 @@
+import { readWordImage, storeWordImages } from './word-assets.mjs';
+import { handleToolLibrary } from './tool-library.mjs';
 import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -222,10 +224,21 @@ export async function handleMusicRequest(request, {env, ip, store, course}) {
     if (url.pathname === '/api/session' && request.method === 'GET') {
       return user ? reply({role:user.role, temporary:user.student?.temporary ?? false}) : reply({error:'Entre para continuar.'}, 401);
     }
+    if (url.pathname === '/api/word-image') return await readWordImage(request, store, user, course);
+    if (url.pathname === '/api/tools') return await handleToolLibrary(request, user, store, course);
     if (url.pathname === '/api/students') return await manageStudents(request, store, user, course);
     if (url.pathname === '/api/progress') return await progress(request, user, store, course);
     if (url.pathname === '/api/course') {
       if (user?.student?.temporary) return reply({error:'Troque a senha temporária para acessar a trilha.'}, 403);
+      if (request.method === 'POST' && user?.role === 'dev') {
+        const input = await request.clone().json().catch(()=>null);
+        if (input?.kind === 'import-word' && Array.isArray(input.materials) && input.materials.length <= 50 &&
+            new TextEncoder().encode(JSON.stringify(input.materials)).byteLength <= 4_000_000 &&
+            input.materials.every(item => Array.isArray(item?.blocks) && item.blocks.every(block => block && typeof block === 'object'))) {
+          await storeWordImages(input,store);
+          return await course(new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(input)}),user);
+        }
+      }
       return await course(request, user);
     }
     return reply({error:'Operação indisponível.'}, 405);

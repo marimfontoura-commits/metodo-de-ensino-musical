@@ -7,7 +7,10 @@ export function dismissOnBackdrop(dialog) {
   };
   const start = event => { startedOutside = event.button === 0 && outside(event); };
   const end = event => {
-    if (startedOutside && outside(event)) dialog.close();
+    if (startedOutside && outside(event)) {
+      const cancel = new Event('cancel',{cancelable:true});
+      if (dialog.dispatchEvent(cancel)) dialog.close();
+    }
     startedOutside = false;
   };
   const cancel = () => { startedOutside = false; };

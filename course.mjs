@@ -1,3 +1,4 @@
+const wordAssetPath = /^\/api\/word-image\?id=[a-f0-9]{64}$/;
 import { validMusicBlock, musicPublicationError } from './music-validation.mjs';
 import { isMusicType } from './music-types.mjs';
 import { initialCourse } from './seed.mjs';
@@ -69,8 +70,8 @@ function update(course, action, author) {
         material.title.length <= 250 && Array.isArray(material.blocks) && material.blocks.length &&
         material.blocks.every(block => typeof block?.body === 'string' && block.body.trim() &&
           (block.type === 'Texto' && block.bodyFormat === 'html' || block.type === 'Imagem' &&
-            block.body.startsWith('data:image/') && imageSource(block.body) &&
-            typeof block.alt === 'string' && (block.caption === undefined || typeof block.caption === 'string'))))) {
+            (block.body.startsWith('data:image/') || wordAssetPath.test(block.body)) && imageSource(block.body) &&
+            typeof block.alt === 'string' && (block.decorative === undefined || typeof block.decorative === 'boolean') && (block.caption === undefined || typeof block.caption === 'string'))))) {
       return 'Revise os materiais importados.';
     }
     const additions = materials.map(({title, blocks}, index) => ({
@@ -129,10 +130,12 @@ function update(course, action, author) {
   if (kind === 'save') {
     const {title, blocks} = action.content ?? {};
     if (typeof title !== 'string' || !title.trim() || !Array.isArray(blocks) ||
-        !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor'].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
+        !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca'].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
           (block.options == null || (Array.isArray(block.options) && block.options.every(option => typeof option === 'string'))))) {
       return 'Revise o título e os blocos.';
     }
+    if (blocks.some(block => block.type === 'Ferramenta da biblioteca' && block.body &&
+        !/^[a-f0-9-]{36}$/i.test(block.body))) return 'Selecione uma ferramenta da biblioteca.';
     if (blocks.some(block => block.type === 'Imagem' &&
       ((!imageSource(block.body) && block.body.trim()) ||
        (block.alt !== undefined && typeof block.alt !== 'string') ||
@@ -162,6 +165,7 @@ function update(course, action, author) {
       continue;
     }
     if (!block.body.trim()) return label + ': preencha o conteúdo ou remova o bloco.';
+    if (block.type === 'Ferramenta da biblioteca') continue;
     if (block.type === 'Imagem') {
       if (!imageSource(block.body)) return label + ': selecione uma imagem válida.';
       if (block.decorative !== true && (typeof block.alt !== 'string' || !block.alt.trim())) return label + ': preencha o texto alternativo ou marque como decorativa.';
@@ -220,6 +224,7 @@ export async function handleCourse(request, user, store) {
 function imageSource(value) {
   if (typeof value !== 'string') return null;
   const source = value.trim();
+  if (wordAssetPath.test(source)) return source;
   if (/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/.test(source)) return source.length <= 1400000 ? source : null;
   try { const url = new URL(source); return url.protocol === 'https:' ? url.href : null; } catch { return null; }
 }
