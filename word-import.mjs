@@ -162,7 +162,7 @@ export async function convertWord(arrayBuffer, {parse, clean, filename, reduceIm
       const body = image.getAttribute('src') ?? '';
       if (inlineImage.test(body)) {
         flushText();
-        lastImage = {type:'Imagem',body,alt:image.getAttribute('alt')?.trim() ?? ''};
+        lastImage = {type:'Imagem',body,alt:'',decorative:true};
         current.blocks.push(lastImage);
       }
       range.setStartAfter(image);
@@ -174,9 +174,6 @@ export async function convertWord(arrayBuffer, {parse, clean, filename, reduceIm
   }
   flushMaterial();
   if (!materials.length) throw new Error('O documento não tem texto ou imagens compatíveis para importar.');
-  if (materials.some(material => material.blocks.some(block => block.type === 'Imagem' && !block.alt))) {
-    warnings.add('Preencha o texto alternativo das imagens ou marque-as como decorativas antes de publicar.');
-  }
   return {materials, warnings:[...warnings]};
 }
 

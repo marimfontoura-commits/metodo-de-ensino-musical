@@ -45,7 +45,8 @@ test('converte títulos repetidos, tabelas, imagens e texto na ordem do Word', a
   const [before, picture, after] = output.materials[0].blocks;
   assert.match(before.body,/<h2>Vamos começar<\/h2>/);
   assert.match(before.body,/Antes/);
-  assert.deepEqual(picture,{type:'Imagem',body:'data:image/png;base64,'+png,alt:'Teclado musical'});
+  assert.deepEqual(picture,{type:'Imagem',body:'data:image/png;base64,'+png,alt:'',decorative:true});
+  assert.doesNotMatch(output.warnings.join(' '), /texto alternativo/);
   assert.match(after.body,/Depois.*<table>.*Célula/s);
   assert.match(output.materials[1].blocks[0].body,/Segundo material/);
 });

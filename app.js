@@ -1329,6 +1329,7 @@ function openWordImport(lesson) {
   el('p', dialog, 'Aula: ' + lesson.title);
   el('p', dialog, 'Cada Título 1 do Word inicia um material. Se não houver Título 1, usamos Título 2. Sem esses títulos, o conteúdo vira um único material.');
   el('p', dialog, 'Imagens de até 5 MB podem ser reduzidas para salvar. GIFs animados devem ter cerca de 1 MB.', 'muted');
+  el('p', dialog, 'As imagens entram como decorativas. Você pode adicionar uma legenda no editor.', 'muted');
   const label = el('label', dialog, 'Arquivo Word (.docx, até 25 MB)');
   const fileInput = el('input', label);
   fileInput.type = 'file';
