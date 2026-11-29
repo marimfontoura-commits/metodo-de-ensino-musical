@@ -487,3 +487,39 @@ dialog#panel {
 .chord-response-field { margin-block:12px; }
 .chord-feedback:empty { display:none; }
 .chord-feedback { font-weight:600; }
+
+body > header #mode {
+  background: #242f28;
+  color: #f5f7f3;
+  border-color: #516557;
+}
+body > header #mode:hover {
+  background: #34453a;
+  border-color: #94ebae;
+}
+.media-block {
+  width: 100%;
+  margin-block: 1.5rem;
+  margin-inline: auto;
+  display: grid;
+  justify-items: end;
+  gap: .375rem;
+}
+.media-block.in-tool { margin-block: 0; }
+.media-block[data-size="medium"] { max-width: 640px; }
+.media-block[data-size="compact"] { max-width: 420px; }
+.media-block > :is(iframe, video) {
+  display: block;
+  border-radius: 10px;
+}
+.media-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: .375rem;
+  font-size: .875rem;
+  color: #4f6356;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+.media-source:hover { color: var(--accent); }

@@ -212,6 +212,8 @@ window.addEventListener('message', event => {
   if (frame) frame.style.height = Math.min(30000, Math.max(80, Math.ceil(height))) + 'px';
 });
 
+const mediaSizes = [['full', 'Largura total'], ['medium', 'Médio'], ['compact', 'Compacto']];
+
 function renderBlock(parent, block, showToolOnly = false) {
   if (chordTypes.includes(block.type)) { renderChordActivity(parent,block); return; }
   if (block.type === bankBlockType) {
@@ -279,7 +281,8 @@ function renderBlock(parent, block, showToolOnly = false) {
   }
   const url = block.type === 'Embed' ? embedUrl(block.body) : safeUrl(block.body);
   if (!url && block.type === 'Embed' && /^\s*(?:<!doctype\s+html\b|<!--|<[a-z][\w:-]*(?=[\s/>]))/i.test(block.body)) {
-    const frame = el('iframe', parent);
+    const media = mediaContainer();
+    const frame = el('iframe', media);
     frame.title = 'Recurso HTML incorporado';
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.referrerPolicy = 'no-referrer';
@@ -294,23 +297,31 @@ function renderBlock(parent, block, showToolOnly = false) {
     el('p', parent, 'Adicione um endereço HTTPS válido para este bloco.');
     return;
   }
+  const media = mediaContainer();
   if (block.type === 'Vídeo' && /\.(mp4|webm)$/i.test(url.pathname)) {
-    const video = el('video', parent);
+    const video = el('video', media);
     video.src = url.href;
     video.controls = true;
   } else {
-    const frame = el('iframe', parent);
+    const frame = el('iframe', media);
     frame.title = block.type === 'Vídeo' ? 'Vídeo da aula' : 'Material incorporado';
     frame.loading = 'lazy';
     frame.sandbox = 'allow-scripts allow-same-origin allow-presentation';
     frame.allowFullscreen = true;
     frame.src = frameUrl(url);
   }
-  const link = el('a', el('p', parent), 'Abrir em outra aba');
+  const link = el('a', media, 'Abrir original ↗', 'media-source');
+  link.setAttribute('aria-label', 'Abrir original em outra aba');
   link.href = url.href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  if (block.type === 'Embed') el('small', parent, 'Se o conteúdo não carregar, abra em outra aba. Alguns serviços restringem a incorporação.');
+  function mediaContainer() {
+    const container = el('div', parent, null, showToolOnly ? 'media-block in-tool' : 'media-block');
+    if (!showToolOnly && mediaSizes.some(([value]) => value === block.mediaSize)) {
+      container.dataset.size = block.mediaSize;
+    }
+    return container;
+  }
 }
 
 function field(parent, label, value, update, multiline = false) {
@@ -1703,6 +1714,13 @@ function renderEditor(lesson, material) {
     const input = field(card, block.type === 'Embed' ? 'HTML, código iframe ou link HTTPS'
       : block.type === 'Vídeo' ? 'Endereço HTTPS' : 'Conteúdo',
       block.body, value => { block.body = value; }, ['Texto','Embed'].includes(block.type));
+    if (['Vídeo','Embed'].includes(block.type)) {
+      const label = el('label', card, 'Tamanho na página');
+      const size = el('select', label);
+      for (const [value, name] of mediaSizes) el('option', size, name).value = value;
+      size.value = mediaSizes.some(([value]) => value === block.mediaSize) ? block.mediaSize : 'full';
+      size.onchange = () => { block.mediaSize = size.value; };
+    }
     if (block.type === 'Embed') {
       const toolLabel = el('label', card, 'Disponibilizar em Ferramentas ');
       const enabled = el('input', toolLabel);
