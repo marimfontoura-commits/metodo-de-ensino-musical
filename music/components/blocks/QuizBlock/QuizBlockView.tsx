@@ -91,7 +91,7 @@ export function QuizBlockView({ block, renderQuizAttachment, renderInteractiveRe
   const [interactiveController, setInteractiveController] = useState<InteractiveResponseController | null>(null)
   const rootRef = useRef<HTMLElement | null>(null)
   const feedbackId = useId()
-  const groupName = `quiz-${block.id}`
+  const groupName = `quiz-${feedbackId}`
   const questionAttachment =
     content.promptBlockId && renderQuizAttachment ? renderQuizAttachment(content.promptBlockId) : null
   const shouldShowQuizDropZones = !isReaderMode
@@ -159,9 +159,9 @@ export function QuizBlockView({ block, renderQuizAttachment, renderInteractiveRe
   }
 
   return (
-    <section ref={rootRef} className="quiz-block" aria-labelledby={`quiz-question-${block.id}`}>
+    <section ref={rootRef} className="quiz-block" aria-labelledby={`quiz-question-${feedbackId}`}>
       <fieldset className="quiz-fieldset">
-        <legend id={`quiz-question-${block.id}`} className="quiz-question">
+        <legend id={`quiz-question-${feedbackId}`} className="quiz-question">
           {content.prompt || 'Enunciado sem texto'}
         </legend>
 

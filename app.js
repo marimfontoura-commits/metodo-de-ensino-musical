@@ -1,3 +1,4 @@
+import {normalizeLessonSearch,searchEditorLessons} from './lesson-tags.mjs';
 import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
 import { isMusicType, mountMusic, newLessonBlock } from './music.js';
@@ -12,6 +13,22 @@ const load = (key, fallback) => {
 let course = [];
 let liveCourse = [];
 let editorCourse = [];
+let lessonTags = [];
+let activities = [];
+let bankOpen = false;
+let activityDraft = null;
+let activityBaseline = '';
+let bankQuery = '';
+let bankTypeFilter = '';
+let bankTagFilter = '';
+const bankButton = document.querySelector('#activity-bank');
+const bankBlockType = 'Atividade do banco';
+const activityLabels = {
+  'Atividade':'Múltipla escolha','Questão musical':'Questão musical','Pauta musical':'Pauta musical',
+  'Piano':'Piano','Embed':'Jogo HTML'
+};
+let lessonSearch = '';
+let lessonTagFilter = '';
 let canEdit = false;
 let writing = false;
 let readingListeners = new AbortController();
@@ -46,7 +63,7 @@ let notice;
 const openLessons = new Set(['aula1']);
 let libraryTools = [];
 let libraryLessons = [];
-const types = ['Texto', 'Vídeo', 'Atividade', 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
+const types = ['Texto', 'Vídeo', bankBlockType, 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
 
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
@@ -193,6 +210,13 @@ window.addEventListener('message', event => {
 });
 
 function renderBlock(parent, block, showToolOnly = false) {
+  if (block.type === bankBlockType) {
+    if (!block.activityBlock) return;
+    const frame = el('section',parent,null,'bank-activity-content');
+    el('h2',frame,block.activityTitle);
+    renderBlock(frame,block.activityBlock);
+    return;
+  }
   if (block.type === 'Ferramenta da biblioteca') {
     const tool = libraryTools.find(entry => entry.id === block.body);
     const resource = canEdit && editing ? tool?.draft ?? tool?.published : tool?.published;
@@ -303,6 +327,8 @@ async function requestCourse(action) {
   canEdit = data.editor;
   liveCourse = data.course;
   editorCourse = data.editorCourse ?? [];
+  lessonTags = data.lessonTags ?? [];
+  activities = data.activities ?? [];
   course = editing ? editorCourse : liveCourse;
 }
 
@@ -327,6 +353,7 @@ const pendingMessages = {
   'import-word': 'Criando materiais do Word…',
   move: 'Atualizando ordem…',
   'rename-lesson': 'Salvando nome da aula…',
+  'lesson-tags': 'Salvando tags da aula…',
   'delete-lesson': 'Excluindo aula…',
   'delete-material': 'Excluindo material…',
   'delete-version': 'Excluindo versão…'
@@ -468,23 +495,341 @@ function fitLessonCardTitles(grid) {
   const observer = new ResizeObserver(() => fit());
   observer.observe(grid);
   const signal = readingListeners.signal;
-  signal.addEventListener('abort', () => observer.disconnect(), {once:true});
-  document.fonts?.ready.then(() => { if (!signal.aborted) fit(true); });
+  const release = () => {
+    observer.disconnect();
+    signal.removeEventListener('abort',release);
+  };
+  signal.addEventListener('abort', release, {once:true});
+  document.fonts?.ready.then(() => { if (!signal.aborted && grid.isConnected) fit(true); });
+  return release;
+}
+
+bankButton.onclick = () => {
+  if (!confirmEditorExit()) return;
+  if (bankOpen) activityDraft=null;
+  else draft=null;
+  bankOpen=!bankOpen;
+  render();
+  window.scrollTo(0,0);
+  main.querySelector('h1')?.focus();
+};
+
+function startActivity(entry) {
+  activityDraft = entry ? {...structuredClone(entry),base:entry.number}
+    : {id:crypto.randomUUID(),base:0,title:'',tags:[],block:{...newLessonBlock('Atividade'),correct:0}};
+  activityBaseline=JSON.stringify(activityDraft);
+  if (bankOpen) {render();window.scrollTo(0,0);main.querySelector('h1')?.focus();}
+}
+
+function filterActivities(query,type,tag='') {
+  const terms=normalizeLessonSearch(query).split(' ').filter(Boolean);
+  return activities.filter(item=>(!type || item.block.type===type) && (!tag || item.tags.includes(tag)) &&
+    terms.every(term=>normalizeLessonSearch([item.title,activityLabels[item.block.type],...item.tags].join(' ')).includes(term)));
+}
+
+function renderActivityBank() {
+  const header=el('div',main,null,'lesson-toolbar');
+  el('h1',header,'Banco de atividades').tabIndex=-1;
+  button(header,'Nova atividade',()=>startActivity(),'primary');
+  const filters=el('div',main,null,'activity-filters');
+  const search=field(filters,'Buscar atividade',bankQuery,value=>{bankQuery=value;draw();});
+  search.type='search';
+  const type=el('select',el('label',filters,'Tipo'));
+  el('option',type,'Todos os tipos').value='';
+  for (const [value,label] of Object.entries(activityLabels)) el('option',type,label).value=value;
+  type.value=bankTypeFilter;
+  type.onchange=()=>{bankTypeFilter=type.value;draw();};
+  const tag=el('select',el('label',filters,'Tag'));
+  el('option',tag,'Todas as tags').value='';
+  for (const label of [...new Set(activities.flatMap(item=>item.tags))].sort()) el('option',tag,label).value=label;
+  tag.value=bankTagFilter;
+  tag.onchange=()=>{bankTagFilter=tag.value;draw();};
+  const grid=el('div',main,null,'lesson-grid');
+  function draw() {
+    grid.replaceChildren();
+    for (const item of filterActivities(bankQuery,bankTypeFilter,bankTagFilter)) {
+      const card=el('article',grid,null,'lesson-card activity-card');
+      el('small',card,activityLabels[item.block.type]);
+      el('h2',card,item.title);
+      if (item.tags.length) el('p',card,item.tags.join(' · '),'muted');
+      const usage=editorCourse.filter(lesson=>lesson.materials.some(material=>
+        material.blocks.some(block=>block.type===bankBlockType && block.body===item.id) ||
+        material.versions.find(version=>version.number===material.publishedVersion)?.content.blocks
+          .some(block=>block.type===bankBlockType && block.body===item.id))).length;
+      el('p',card,usage===1 ? 'Em 1 aula' : 'Em '+usage+' aulas','muted');
+      button(card,'Editar atividade',()=>startActivity(item),'primary');
+    }
+    if (!grid.children.length) el('p',grid,activities.length?'Nenhuma atividade encontrada.':'Crie a primeira atividade para usar nas aulas.','muted');
+  }
+  draw();
+}
+
+function renderActivityEditor() {
+  button(main,'← Banco de atividades',()=>{
+    if (!confirmEditorExit()) return;
+    activityDraft=null;
+    render();
+    window.scrollTo(0,0);
+    main.querySelector('h1')?.focus();
+  },'back');
+  el('h1',main,activityDraft.base?'Editar atividade':'Nova atividade').tabIndex=-1;
+  const editor=el('section',main,null,'card activity-editor');
+  activityFields(editor,activityDraft,()=>render());
+  const actions=el('div',editor,null,'actions');
+  button(actions,'Prévia',()=>previewActivity(activityDraft.title,activityDraft.block));
+  button(actions,'Salvar atividade',async()=>{
+    if (!await commit({kind:'save-bank-activity',...activityDraft},'Atividade salva no banco.')) return;
+    activityDraft=null;
+    render();
+    main.querySelector('h1')?.focus();
+  },'primary');
+}
+
+function activityFields(parent, current, onTypeChange) {
+  field(parent,'Título da atividade',current.title,value=>{current.title=value;}).maxLength=120;
+  field(parent,'Tags separadas por vírgula',current.tags.join(', '),value=>{
+    current.tags=value.split(',').map(tag=>tag.trim()).filter(Boolean);
+  });
+  const type=el('select',el('label',parent,'Tipo de atividade'));
+  for (const [value,label] of Object.entries(activityLabels)) el('option',type,label).value=value;
+  type.value=current.block.type;
+  type.onchange=()=>{
+    if ((current.block.body || current.block.music) && !window.confirm('Trocar o tipo e limpar o conteúdo deste exercício?')) {
+      type.value=current.block.type;
+      return;
+    }
+    current.block=newLessonBlock(type.value);
+    if (type.value==='Atividade') current.block.correct=0;
+    onTypeChange();
+  };
+  const block=current.block;
+  if (isMusicType(block.type)) { mountMusic(el('div',parent),block,true); return; }
+  if (block.type==='Embed') {
+    field(parent,'Link HTTPS ou HTML do jogo',block.body,value=>{block.body=value;},true);
+    return;
+  }
+  field(parent,'Enunciado',block.body,value=>{block.body=value;},true);
+  field(parent,'Alternativas, uma por linha',block.options?.join('\n'),value=>{
+    block.options=value.split('\n').map(item=>item.trim()).filter(Boolean);
+  },true);
+  const correct=field(parent,'Número da alternativa correta',(block.correct ?? 0)+1,value=>{block.correct=Number(value)-1;});
+  correct.type='number';
+  correct.min=1;
+  field(parent,'Feedback do acerto',block.feedback,value=>{block.feedback=value;},true);
+}
+
+function previewActivity(title,block,onInsert) {
+  const dialog=el('dialog',document.body,null,'material-preview activity-preview');
+  dialog.setAttribute('aria-label','Prévia da atividade');
+  el('h2',dialog,title || 'Prévia da atividade');
+  const actions=el('div',dialog,null,'actions');
+  const size=button(actions,'Largura de celular',()=>{
+    const compact=sample.classList.toggle('activity-preview-compact');
+    size.textContent=compact?'Largura da aula':'Largura de celular';
+    size.setAttribute('aria-pressed',String(compact));
+  });
+  size.setAttribute('aria-pressed','false');
+  if (onInsert) button(actions,'Inserir na aula',()=>{dialog.close();onInsert();},'primary');
+  const sample=el('div',dialog,null,'activity-preview-sample');
+  renderBlock(sample,block);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+}
+
+function chooseBankActivity(onSelect) {
+  const dialog=el('dialog',document.body,null,'material-preview');
+  dialog.setAttribute('aria-label','Inserir atividade do banco');
+  el('h2',dialog,'Inserir atividade do banco');
+  const search=field(dialog,'Buscar por nome, tipo ou tag','',()=>draw());
+  search.type='search';
+  const list=el('div',dialog,null,'lesson-module-list');
+  function draw() {
+    list.replaceChildren();
+    for (const entry of filterActivities(search.value,'')) {
+      const row=el('div',list,null,'card lesson-module-row');
+      el('strong',row,entry.title);
+      el('small',row,activityLabels[entry.block.type]);
+      button(row,'Prévia',()=>previewActivity(entry.title,entry.block,()=>{
+        dialog.close();onSelect(bankReference(entry));
+      }));
+      button(row,'Inserir',()=>{dialog.close();onSelect(bankReference(entry));},'primary');
+    }
+    if (!list.children.length) el('p',list,activities.length?'Nenhuma atividade encontrada.':'Crie uma atividade no banco antes de inseri-la.','muted');
+  }
+  draw();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+  search.focus();
+}
+
+function bankReference(entry) {
+  return {type:bankBlockType,body:entry.id,activityTitle:entry.title,activityVersion:entry.number,
+    activityBlock:structuredClone(entry.block)};
+}
+
+function copyActivityToBank(block) {
+  const dialog=el('dialog',document.body,null,'material-preview');
+  dialog.setAttribute('aria-label','Salvar no banco');
+  el('h2',dialog,'Salvar no banco');
+  const entry={id:crypto.randomUUID(),base:0,title:block.type==='Atividade'?block.body.slice(0,120):'',tags:[],block:structuredClone(block)};
+  if (entry.block.type==='Embed') entry.block.body=embedUrl(entry.block.body)?.href ?? entry.block.body;
+  field(dialog,'Título da atividade',entry.title,value=>{entry.title=value;}).maxLength=120;
+  field(dialog,'Tags separadas por vírgula','',value=>{entry.tags=value.split(',').map(tag=>tag.trim()).filter(Boolean);});
+  el('p',dialog,null,'dialog-status').setAttribute('role','status');
+  button(dialog,'Salvar atividade',async()=>{
+    if (await commit({kind:'save-bank-activity',...entry},'Atividade copiada para o banco.')) dialog.close();
+  },'primary');
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
+}
+
+function renderLessonTagBadges(parent, lesson) {
+  const ids = lesson.tagIds ?? [];
+  if (!ids.length) return;
+  const list = el('ul',parent,null,'lesson-tag-list');
+  list.setAttribute('aria-label','Tags da aula');
+  const ordered = [lesson.primaryTagId,...ids.filter(id=>id!==lesson.primaryTagId)];
+  for (const id of ordered) {
+    const tag = lessonTags.find(item=>item.id===id);
+    if (!tag) continue;
+    const primary = id===lesson.primaryTagId;
+    const badge = el('li',list,tag.name,primary ? 'lesson-tag lesson-tag-primary' : 'lesson-tag');
+    if (primary) { badge.setAttribute('aria-label',tag.name+' (tag principal)'); badge.title='Tag principal'; }
+  }
+}
+
+function openLessonTags(lesson) {
+  const dialog=el('dialog',document.body,null,'material-preview lesson-tags-dialog');
+  dialog.setAttribute('aria-label','Gerenciar tags da aula');
+  el('h2',dialog,'Tags da aula');
+  el('p',dialog,lesson.title);
+  const form=el('form',dialog);
+  const all=new Map(lessonTags.map(tag=>[tag.id,tag.name]));
+  const selected=new Set(lesson.tagIds ?? []);
+  let primary=lesson.primaryTagId;
+  const addRow=el('div',form,null,'lesson-tag-add');
+  const input=field(addRow,'Nova tag','',()=>{});
+  input.maxLength=48;
+  const add=button(addRow,'Adicionar tag',addTag);
+  const choices=el('fieldset',form,null,'lesson-tag-choices');
+  el('legend',choices,'Tags disponíveis');
+  const list=el('div',choices);
+  const primaryField=el('label',form,'Tag principal');
+  const primarySelect=el('select',primaryField);
+  el('p',form,'A tag principal aparece primeiro na busca. As demais também ajudam a encontrar a aula.','muted');
+  const status=el('p',form,null,'dialog-status');
+  status.setAttribute('role','status');
+  const actions=el('div',form,null,'actions');
+  button(actions,'Cancelar',()=>dialog.close());
+  const save=el('button',actions,'Salvar tags','primary');
+  save.type='submit';
+
+  function renderPrimary() {
+    if (!selected.has(primary)) primary=selected.values().next().value ?? null;
+    primarySelect.replaceChildren();
+    if (!selected.size) el('option',primarySelect,'Nenhuma tag selecionada').value='';
+    for (const id of selected) el('option',primarySelect,all.get(id)).value=id;
+    primarySelect.disabled = !selected.size;
+    primarySelect.value=primary ?? '';
+  }
+  function renderChoices() {
+    list.replaceChildren();
+    if (!all.size) el('p',list,'As tags criadas aparecem aqui para você reutilizar.','muted');
+    for (const [id,name] of [...all].sort(([,a],[,b])=>a.localeCompare(b,'pt-BR'))) {
+      const label=el('label',list,null,'lesson-access-option');
+      const check=el('input',label);
+      check.type='checkbox';
+      check.checked=selected.has(id);
+      el('span',label,name);
+      check.onchange=()=>{
+        if (check.checked) selected.add(id);
+        else selected.delete(id);
+        renderPrimary();
+      };
+    }
+    renderPrimary();
+  }
+  function addTag() {
+    const name=input.value.trim().replace(/\s+/g,' ');
+    const id=normalizeLessonSearch(name);
+    if (!id || name.length>48) {
+      status.textContent='Informe um nome de até 48 caracteres.';
+      input.focus();
+      return;
+    }
+    if (!all.has(id)) all.set(id,name);
+    selected.add(id);
+    input.value='';
+    status.textContent='';
+    renderChoices();
+    input.focus();
+  }
+  input.onkeydown=event=>{
+    if (event.key==='Enter') {event.preventDefault();add.click();}
+  };
+  primarySelect.onchange=()=>{primary=primarySelect.value;};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if (save.disabled) return;
+    if (input.value.trim()) {
+      status.textContent='Adicione a nova tag antes de salvar ou limpe o campo.';
+      input.focus();
+      return;
+    }
+    save.disabled=true;
+    const saved=await commit({kind:'lesson-tags',lessonId:lesson.id,
+      tags:[...selected].map(id=>all.get(id)),primary:primary ? all.get(primary) : null},'Tags da aula salvas.');
+    save.disabled=false;
+    if (saved) {dialog.close();render();}
+  };
+  renderChoices();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  showDismissibleDialog(dialog);
 }
 
 function renderEditorOverview() {
   el('h1', main, 'Editar aulas').tabIndex = -1;
-  const lessons = el('div', main, null, 'lesson-grid');
-  course.forEach(lesson => {
-    const card = el('article', lessons, null, 'lesson-card');
-    el('h2', card, lesson.title);
-    const published = lesson.materials.filter(item => item.published).length;
-    el('p', card, published + ' publicados · ' + (lesson.materials.length - published) + ' rascunhos', 'muted');
-    const entry = button(card, 'Editar aula →', () => openEditorLesson(lesson.id), 'primary');
-    entry.setAttribute('aria-label', 'Editar aula — ' + lesson.title);
-  });
-  fitLessonCardTitles(lessons);
-  if (!course.length) el('p', lessons, 'Crie a primeira aula pelo menu superior.');
+  const filters=el('div',main,null,'lesson-filters');
+  const search=field(filters,'Buscar aulas',lessonSearch,value=>{lessonSearch=value;draw();});
+  search.type='search';
+  search.placeholder='Título, material ou tag';
+  const filter=el('select',el('label',filters,'Filtrar por tag'));
+  el('option',filter,'Todas as tags').value='';
+  for (const tag of [...lessonTags].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))) el('option',filter,tag.name).value=tag.id;
+  filter.value=lessonTagFilter;
+  filter.onchange=()=>{lessonTagFilter=filter.value;draw();};
+  const results=el('div',main);
+  const count=el('p',main,null,'lesson-search-count muted');
+  main.insertBefore(count,results);
+  count.setAttribute('role','status');
+  let resizeCleanup;
+  function draw() {
+    resizeCleanup?.();
+    results.replaceChildren();
+    const matches=searchEditorLessons(course,lessonTags,lessonSearch,lessonTagFilter);
+    count.textContent=matches.length + (matches.length===1 ? ' aula' : ' aulas');
+    if (!matches.length) {
+      el('p',results,course.length ? 'Nenhuma aula encontrada.' : 'Crie a primeira aula pelo menu superior.','muted');
+      return;
+    }
+    const lessons=el('div',results,null,'lesson-grid');
+    for (const lesson of matches) {
+      const card = el('article', lessons, null, 'lesson-card');
+      const heading=el('div',card,null,'lesson-card-heading');
+      el('h2', heading, lesson.title);
+      const menu=el('details',heading,null,'version-menu');
+      el('summary',menu,'⋯','icon-control').setAttribute('aria-label','Opções da aula: '+lesson.title);
+      const options=el('div',menu,null,'version-menu-actions');
+      button(options,'Gerenciar tags',()=>{menu.open=false;openLessonTags(lesson);});
+      renderLessonTagBadges(card,lesson);
+      const published = lesson.materials.filter(item => item.published).length;
+      el('p', card, published + ' publicados · ' + (lesson.materials.length - published) + ' rascunhos', 'muted');
+      const entry = button(card, 'Editar aula →', () => openEditorLesson(lesson.id), 'primary');
+      entry.setAttribute('aria-label', 'Editar aula — ' + lesson.title);
+    }
+    resizeCleanup=fitLessonCardTitles(lessons);
+  }
+  draw();
 }
 
 function needsImageDescription(block) {
@@ -802,14 +1147,30 @@ function renderEditor(lesson, material) {
     addBlockReorder(card, block, index);
     const label = el('label', card, 'Tipo de bloco');
     const select = el('select', label);
-    [...new Set([...types, block.type])].forEach(type => el('option', select, type));
+    [...new Set([...types, block.type])].forEach(type => { el('option',select,type===bankBlockType?'Atividade':type=== 'Atividade'?'Atividade existente':type).value=type; });
     select.value = block.type;
     select.onchange = () => {
-      if (isMusicType(block.type) || isMusicType(select.value)) draft.blocks[index] = newLessonBlock(select.value);
+      if (select.value===bankBlockType) {
+        select.value=block.type;
+        chooseBankActivity(reference=>{draft.blocks[index]=reference;render();focusBlock(index);});
+        return;
+      }
+      if (block.type===bankBlockType) draft.blocks[index]=newLessonBlock(select.value);
+      else if (isMusicType(block.type) || isMusicType(select.value)) draft.blocks[index] = newLessonBlock(select.value);
       else block.type = select.value;
       render();
     };
-    if (isMusicType(block.type)) {
+    if (block.type===bankBlockType) {
+      el('strong',card,block.activityTitle);
+      el('p',card,'Versão '+block.activityVersion,'muted');
+      const entry=activities.find(item=>item.id===block.body);
+      const actions=el('div',card,null,'actions');
+      button(actions,'Prévia',()=>previewActivity(block.activityTitle,block.activityBlock));
+      button(actions,'Trocar atividade',()=>chooseBankActivity(reference=>{draft.blocks[index]=reference;render();focusBlock(index);}));
+      if (entry && entry.number>block.activityVersion) {
+        button(actions,'Atualizar nesta aula para v'+entry.number,()=>{draft.blocks[index]=bankReference(entry);render();focusBlock(index);},'primary');
+      }
+    } else if (isMusicType(block.type)) {
       mountMusic(el('div', card), block, true);
     } else if (block.type === 'Ferramenta da biblioteca') {
       const label = el('label',card,'Ferramenta');
@@ -930,6 +1291,7 @@ function renderEditor(lesson, material) {
       field(card, 'Feedback', block.feedback, value => { block.feedback = value; });
     }
     const actions = el('div', card, null, 'actions');
+    if (Object.hasOwn(activityLabels,block.type)) button(actions,'Salvar no banco',()=>copyActivityToBank(block));
     button(actions, 'Remover bloco', () => { draft.blocks.splice(index, 1); render(); });
     addBlockSlot(main, index + 1);
   });
@@ -1146,6 +1508,17 @@ function render() {
   const published = course.flatMap(lesson => lesson.materials.filter(item => item.published));
   const count = published.filter(item => completed.includes(item.id)).length;
   const percentage = published.length ? Math.round(count * 100 / published.length) : 0;
+  bankButton.hidden = !canEdit;
+  bankButton.textContent = bankOpen ? 'Aulas' : 'Atividades';
+  main.parentElement.classList.toggle('activity-workspace',bankOpen);
+  if (bankOpen) {
+    nav.hidden=true;
+    mode.hidden=createLesson.hidden=true;
+    main.parentElement.classList.add('overview');
+    if (activityDraft) renderActivityEditor();
+    else renderActivityBank();
+    return;
+  }
   mode.hidden = !canEdit || !editing || !course.some(lesson =>
     lesson.id === editorLessonId && lesson.materials.some(item => item.id === selected));
   createLesson.hidden = !editing;
@@ -1214,10 +1587,12 @@ function render() {
       return;
     }
     el('h1', main, lesson.title).tabIndex = -1;
+    renderLessonTagBadges(main,lesson);
     const actions = el('div', main, null, 'actions');
     button(actions, 'Adicionar material', () => newMaterial(lesson), 'primary');
     button(actions, 'Importar Word', () => openWordImport(lesson));
     button(actions, 'Renomear aula', () => renameLesson(lesson));
+    button(actions, 'Gerenciar tags', () => openLessonTags(lesson));
     button(actions, 'Excluir aula', () => confirmDeletion(lesson));
     el('h2', main, 'Módulos da aula');
     if (!lesson.materials.length) el('p', main, 'Esta aula ainda está sem materiais.', 'muted');
@@ -1323,6 +1698,8 @@ document.querySelector('.brand').addEventListener('click', event => {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (!confirmEditorExit()) return;
+  bankOpen = false;
+  activityDraft = null;
   editing = canEdit;
   course = editing ? editorCourse : liveCourse;
   editorLessonId = null;
@@ -1961,11 +2338,11 @@ function chooseBlockType(index) {
   el('h2', dialog, 'Adicionar bloco');
   const choices = el('div', dialog, null, 'block-type-choices');
   for (const type of types) {
-    button(choices, type, () => {
-      draft.blocks.splice(index, 0, newLessonBlock(type));
+    button(choices, type===bankBlockType?'Atividade':type, () => {
       dialog.close();
-      render();
-      focusBlock(index);
+      const insert=block=>{draft.blocks.splice(index,0,block);render();focusBlock(index);};
+      if (type===bankBlockType) chooseBankActivity(insert);
+      else insert(newLessonBlock(type));
     });
   }
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
@@ -2108,6 +2485,7 @@ function blockSummary(block) {
   }
   const prompt = block.music?.[0]?.content?.prompt;
   if (typeof prompt === 'string' && prompt.trim()) return prompt.trim().slice(0,80);
+  if (block.type===bankBlockType) return block.activityTitle || 'Atividade';
   const text = node.textContent || (block.type === 'Imagem' ? block.alt || block.caption : block.type === 'Embed' ? block.toolName : (['Texto','Atividade','Vídeo'].includes(block.type) ? block.body : ''));
   return (text || block.type).replace(/\s+/g,' ').trim().slice(0,80);
 }
@@ -2305,6 +2683,7 @@ function draftFingerprint() {
 
 function hasUnsavedChanges() {
   const titleInput = main.querySelector('.material-title-input');
+  if (bankOpen && activityDraft) return JSON.stringify(activityDraft)!==activityBaseline;
   return Boolean(editing && draft && (draftFingerprint() !== draftBaseline || changeNote.trim() ||
     (titleInput && titleInput.value !== draft.title)));
 }

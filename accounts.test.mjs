@@ -35,6 +35,14 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   }
   const login = (username, password) => call('session',{role:'estudante',username,password});
   const teacher = session(await call('session',{role:'dev',password:extras.env.DEV_PASSWORD}));
+  const tags = (lessonId,tags,primary) => call('course',{kind:'lesson-tags',lessonId,tags,primary},teacher);
+  assert.equal((await tags('aula-1',['Ritmo'],'Teoria')).status,400);
+  assert.ok((await tags('aula-1',['Ritmo','Prática'],'Ritmo')).ok);
+  const tagging = await tags('aula-4',['ritmo'],'ritmo');
+  const catalog = (await tagging.json()).lessonTags;
+  assert.deepEqual(catalog.map(item=>item.name),['Ritmo','Prática']);
+  assert.ok((await tags('aula-1',[],null)).ok);
+  assert.deepEqual((await (await call('course',null,teacher)).json()).lessonTags,catalog);
   const create = (username, name, password = 'senha inicial de teste') => call('students',{action:'create',username,name,password},teacher);
   const anaTemporary = 'frase inicial da Ana';
   assert.equal((await create('ana.silva','Ana Silva','curta')).status,400);
@@ -67,6 +75,10 @@ test('cadastro, primeiro acesso, progresso isolado e redefinição', async () =>
   const anaActive = session(await finish(anaInitial,anaPassword));
   const leoActive = session(await finish(leoInitial,'senha individual do Leo'));
   assert.equal((await call('session',null,anaInitial)).status,401);
+  assert.equal((await call('course',{kind:'lesson-tags',lessonId:'aula-1',tags:['Outro'],primary:'Outro'},anaActive)).status,403);
+  const learnerPayload = await (await call('course',null,anaActive)).json();
+  assert.equal(learnerPayload.lessonTags,undefined);
+  assert.ok(learnerPayload.course.every(lesson=>!Object.hasOwn(lesson,'tagIds')));
   const visible = async cookie => (await (await call('course',null,cookie)).json()).course.map(lesson => lesson.id);
   assert.deepEqual(await visible(anaActive),['aula-1','aula-2','aula-3','aula-4']);
   assert.equal((await assign('leo',leoId,['aula-1','aula-4'],anaActive)).status,403);

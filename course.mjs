@@ -1,3 +1,5 @@
+import {bankBlockType,resolveBankBlock,saveBankActivity} from './activity-bank.mjs';
+import {updateLessonTags} from './lesson-tags.mjs';
 const wordAssetPath = /^\/api\/word-image\?id=[a-f0-9]{64}$/;
 import { validMusicBlock, musicPublicationError } from './music-validation.mjs';
 import { isMusicType } from './music-types.mjs';
@@ -22,8 +24,9 @@ function publishedBlocks(blocks) {
 }
 
 function view(course, editor) {
-  return course.map(({materials, ...lesson}) => ({
+  return course.map(({materials, tagIds, primaryTagId, ...lesson}) => ({
     ...lesson,
+    ...(editor ? {tagIds:tagIds ?? [],primaryTagId:primaryTagId ?? null} : {}),
     materials: materials.flatMap(item => {
       const latest = item.versions.at(-1);
       const live = item.versions.find(entry => entry.number === item.published);
@@ -33,8 +36,9 @@ function view(course, editor) {
   }));
 }
 
-function update(course, action, author) {
+function update(course, action, author, tags, activities) {
   const {kind, lessonId, id} = action;
+  if (kind === 'save-bank-activity') return saveBankActivity(activities,action);
   const lesson = course.find(entry => entry.id === lessonId);
   if (kind === 'delete-lesson' || kind === 'delete-material') {
     if (action.confirmation !== 'deletar') return 'Digite deletar para confirmar.';
@@ -58,6 +62,7 @@ function update(course, action, author) {
     return;
   }
   if (!lesson) return 'Aula indisponível.';
+  if (kind === 'lesson-tags') return updateLessonTags(lesson,tags,action);
   if (kind === 'import-word') {
     const {batchId, materials} = action;
     if (typeof batchId !== 'string' || !/^[0-9a-f-]{36}$/i.test(batchId) ||
@@ -130,7 +135,7 @@ function update(course, action, author) {
   if (kind === 'save') {
     const {title, blocks} = action.content ?? {};
     if (typeof title !== 'string' || !title.trim() || !Array.isArray(blocks) ||
-        !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca'].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
+        !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca',bankBlockType].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
           (block.options == null || (Array.isArray(block.options) && block.options.every(option => typeof option === 'string'))))) {
       return 'Revise o título e os blocos.';
     }
@@ -148,8 +153,10 @@ function update(course, action, author) {
       return 'Informe o nome e o alcance da ferramenta.';
     }
     if (typeof action.description !== 'string' || !action.description.trim() || action.description.length > 500) return 'Descreva a alteração em até 500 caracteres.';
+    const snapshots = blocks.map(block => block.type === bankBlockType ? resolveBankBlock(activities,block) : block);
+    if (snapshots.some(block => !block)) return 'Selecione uma versão válida da atividade no banco.';
     item.versionCursor = cursor + 1;
-    item.versions.push(version({title:title.trim(),blocks}, item.versionCursor, action.description.trim(), author));
+    item.versions.push(version({title:title.trim(),blocks:snapshots}, item.versionCursor, action.description.trim(), author));
     return;
   }
   if (kind !== 'publish') return 'Operação inválida.';
@@ -165,7 +172,7 @@ function update(course, action, author) {
       continue;
     }
     if (!block.body.trim()) return label + ': preencha o conteúdo ou remova o bloco.';
-    if (block.type === 'Ferramenta da biblioteca') continue;
+    if (block.type === 'Ferramenta da biblioteca' || block.type === bankBlockType) continue;
     if (block.type === 'Imagem') {
       if (!imageSource(block.body)) return label + ': selecione uma imagem válida.';
       if (block.decorative !== true && (typeof block.alt !== 'string' || !block.alt.trim())) return label + ': preencha o texto alternativo ou marque como decorativa.';
@@ -197,7 +204,10 @@ export async function handleCourse(request, user, store) {
     const action = write ? await request.json() : null;
     for (let attempt = 0; attempt < 6; attempt++) {
       const row = await store.read();
-      const course = row?.data ?? initial();
+      const stored = row?.data;
+      const course = Array.isArray(stored) ? stored : stored?.lessons ?? initial();
+      const tags = Array.isArray(stored) ? [] : stored?.tags ?? [];
+      const activities = Array.isArray(stored) ? [] : stored?.activities ?? [];
       const payload = () => {
         const allowed = Array.isArray(user.lessonIds) ? new Set(user.lessonIds) : null;
         const visible = editor || !allowed ? course : course.filter(lesson => allowed.has(lesson.id));
@@ -205,14 +215,14 @@ export async function handleCourse(request, user, store) {
         return {
           editor,
           course: editor ? published : published.filter(lesson => lesson.materials.length),
-          ...(editor ? {editorCourse:view(course,true)} : {})
+          ...(editor ? {editorCourse:view(course,true),lessonTags:tags,activities:activities.map(({id,versions})=>({id,...versions.at(-1)}))} : {})
         };
       };
       if (!write) return json(payload());
-      const error = update(course,action,user.email);
+      const error = update(course,action,user.email,tags,activities);
       if (typeof error === 'string') return json({error},400);
       if (error) return json({error:'Outra versão foi salva.',...error},409);
-      if (await store.write(course,row?.etag)) return json(payload());
+      if (await store.write({lessons:course,tags,activities},row?.etag)) return json(payload());
     }
     return json({error:'A trilha está ocupada. Tente salvar novamente.'},503);
   } catch (error) {
