@@ -78,3 +78,59 @@ export function mountMusic(host: HTMLElement, lessonBlock: LessonBlock, editable
 
   paint()
 }
+
+import { Accidental, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura'
+import { PianoKeyboard } from './components/blocks/PianoBlock/PianoKeyboard'
+import { generatePianoKeyboard } from './music/piano'
+import { playFrequency, semitoneToFrequency } from './components/blocks/music/audioEngine'
+import { useState } from 'react'
+
+export function playChord(notes: number[]) {
+  for (const note of notes) playFrequency(semitoneToFrequency(note), undefined, .75)
+}
+
+export function drawChordStaff(host: HTMLDivElement, notes: string[]) {
+  host.replaceChildren()
+  const renderer = new Renderer(host, Renderer.Backends.SVG)
+  renderer.resize(275, 160)
+  const context = renderer.getContext()
+  const stave = new Stave(8, 28, 255)
+  stave.addClef('treble').setContext(context).draw()
+  if (!notes.length) return
+  const chord = new StaveNote({ clef:'treble',duration:'w',
+    keys:notes.map(note=>note[0].toLowerCase()+'/'+note.at(-1)) })
+  notes.forEach((note,index)=>{
+    const accidental=note.slice(1,-1)
+    if (accidental) chord.addModifier(new Accidental(accidental),index)
+  })
+  const voice=new Voice({numBeats:4,beatValue:4}).addTickables([chord])
+  new Formatter().joinVoices([voice]).format([voice],140)
+  voice.draw(context,stave)
+}
+
+function ChordKeyboard({start,notes,onChange,audio}: {
+  start: string; notes: number[]; onChange?: (notes:string[])=>void; audio: boolean
+}) {
+  const model=generatePianoKeyboard(start,3)
+  const offset=(note:string)=> {
+    const keys=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+    return Number(note.at(-1))*12+keys.indexOf(note.slice(0,-1))
+  }
+  const [selected,setSelected]=useState<string[]>([])
+  const highlights=new Set(model.keys.filter(key=>notes.includes(offset(key.noteId))).map(key=>key.noteId))
+  return <PianoKeyboard keys={model.keys} totalWhites={model.totalWhites}
+    showNoteNames={Boolean(onChange)} highlightedNoteIds={highlights} learnerSelectedNoteIds={new Set(selected)}
+    interactive={Boolean(onChange)||audio} onPress={note=>{
+      if (audio) playChord([offset(note)])
+      if (!onChange) return
+      const next=selected.includes(note)?selected.filter(value=>value!==note):[...selected,note]
+      setSelected(next)
+      onChange(next)
+    }} />
+}
+
+export function mountChordKeyboard(host: HTMLElement,start: string,notes: number[],audio: boolean,onChange?: (notes:string[])=>void) {
+  const root=createRoot(host)
+  roots.set(host,root)
+  root.render(<ChordKeyboard start={start} notes={notes} audio={audio} onChange={onChange}/>)
+}

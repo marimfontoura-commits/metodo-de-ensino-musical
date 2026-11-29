@@ -1,7 +1,8 @@
+import {chordTypes, representations, chordQualities, chordNotes, noteNumber, chordMatch, symbolMatch, suggestTriad, answerFormats, chordItemReady} from './chord-activities.mjs';
 import {normalizeLessonSearch,searchEditorLessons} from './lesson-tags.mjs';
 import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
-import { isMusicType, mountMusic, newLessonBlock } from './music.js';
+import { isMusicType, mountMusic, newLessonBlock, drawChordStaff, mountChordKeyboard, playChord } from './music.js';
 const nav = document.querySelector('#nav');
 const main = document.querySelector('#main');
 const mode = document.querySelector('#mode');
@@ -15,6 +16,7 @@ let liveCourse = [];
 let editorCourse = [];
 let lessonTags = [];
 let activities = [];
+let activityTags = [];
 let bankOpen = false;
 let activityDraft = null;
 let activityBaseline = '';
@@ -25,7 +27,8 @@ const bankButton = document.querySelector('#activity-bank');
 const bankBlockType = 'Atividade do banco';
 const activityLabels = {
   'Atividade':'Múltipla escolha','Questão musical':'Questão musical','Pauta musical':'Pauta musical',
-  'Piano':'Piano','Embed':'Jogo HTML'
+  'Piano':'Piano','Embed':'Jogo HTML',
+  'Classificação de acordes':'Classificação de acordes','Equivalência':'Equivalência'
 };
 let lessonSearch = '';
 let lessonTagFilter = '';
@@ -210,6 +213,7 @@ window.addEventListener('message', event => {
 });
 
 function renderBlock(parent, block, showToolOnly = false) {
+  if (chordTypes.includes(block.type)) { renderChordActivity(parent,block); return; }
   if (block.type === bankBlockType) {
     if (!block.activityBlock) return;
     const frame = el('section',parent,null,'bank-activity-content');
@@ -329,6 +333,7 @@ async function requestCourse(action) {
   editorCourse = data.editorCourse ?? [];
   lessonTags = data.lessonTags ?? [];
   activities = data.activities ?? [];
+  activityTags = data.activityTags ?? [];
   course = editing ? editorCourse : liveCourse;
 }
 
@@ -515,7 +520,7 @@ bankButton.onclick = () => {
 };
 
 function startActivity(entry) {
-  activityDraft = entry ? {...structuredClone(entry),base:entry.number}
+  activityDraft = entry ? {...structuredClone(entry.pending ?? entry),id:entry.id,base:entry.number}
     : {id:crypto.randomUUID(),base:0,title:'',tags:[],block:{...newLessonBlock('Atividade'),correct:0}};
   activityBaseline=JSON.stringify(activityDraft);
   if (bankOpen) {render();window.scrollTo(0,0);main.querySelector('h1')?.focus();}
@@ -523,7 +528,7 @@ function startActivity(entry) {
 
 function filterActivities(query,type,tag='') {
   const terms=normalizeLessonSearch(query).split(' ').filter(Boolean);
-  return activities.filter(item=>(!type || item.block.type===type) && (!tag || item.tags.includes(tag)) &&
+  return activities.filter(item=>(!type || item.block.type===type) && (!tag || item.tags.some(name=>normalizeLessonSearch(name)===normalizeLessonSearch(tag))) &&
     terms.every(term=>normalizeLessonSearch([item.title,activityLabels[item.block.type],...item.tags].join(' ')).includes(term)));
 }
 
@@ -541,7 +546,7 @@ function renderActivityBank() {
   type.onchange=()=>{bankTypeFilter=type.value;draw();};
   const tag=el('select',el('label',filters,'Tag'));
   el('option',tag,'Todas as tags').value='';
-  for (const label of [...new Set(activities.flatMap(item=>item.tags))].sort()) el('option',tag,label).value=label;
+  for (const label of [...activityTags].sort((a,b)=>a.localeCompare(b,'pt-BR'))) el('option',tag,label).value=label;
   tag.value=bankTagFilter;
   tag.onchange=()=>{bankTagFilter=tag.value;draw();};
   const grid=el('div',main,null,'lesson-grid');
@@ -549,9 +554,13 @@ function renderActivityBank() {
     grid.replaceChildren();
     for (const item of filterActivities(bankQuery,bankTypeFilter,bankTagFilter)) {
       const card=el('article',grid,null,'lesson-card activity-card');
-      el('small',card,activityLabels[item.block.type]);
-      el('h2',card,item.title);
-      if (item.tags.length) el('p',card,item.tags.join(' · '),'muted');
+      el('small',card,activityLabels[(item.pending ?? item).block.type] + (item.pending ? ' · Rascunho' : ''));
+      el('h2',card,(item.pending ?? item).title);
+      if (item.tags.length) {
+        const tags=el('ul',card,null,'lesson-tag-list');
+        tags.setAttribute('aria-label','Tags da atividade');
+        for (const tag of item.tags) el('li',tags,tag,'lesson-tag');
+      }
       const usage=editorCourse.filter(lesson=>lesson.materials.some(material=>
         material.blocks.some(block=>block.type===bankBlockType && block.body===item.id) ||
         material.versions.find(version=>version.number===material.publishedVersion)?.content.blocks
@@ -575,21 +584,99 @@ function renderActivityEditor() {
   el('h1',main,activityDraft.base?'Editar atividade':'Nova atividade').tabIndex=-1;
   const editor=el('section',main,null,'card activity-editor');
   activityFields(editor,activityDraft,()=>render());
+  el('p',editor,null,'publication-feedback').setAttribute('role','status');
   const actions=el('div',editor,null,'actions');
   button(actions,'Prévia',()=>previewActivity(activityDraft.title,activityDraft.block));
-  button(actions,'Salvar atividade',async()=>{
-    if (!await commit({kind:'save-bank-activity',...activityDraft},'Atividade salva no banco.')) return;
+  const save = incomplete => async () => {
+    if (!await commit({kind:'save-bank-activity',...activityDraft,incomplete},
+      incomplete?'Rascunho salvo.':'Atividade disponível no banco.')) return;
     activityDraft=null;
     render();
     main.querySelector('h1')?.focus();
-  },'primary');
+  };
+  button(actions,'Salvar rascunho',save(true));
+  button(actions,'Finalizar atividade',save(false),'primary');
+}
+
+function activityTagPicker(parent,entry) {
+  const section=el('fieldset',parent,null,'activity-tag-picker');
+  el('legend',section,'Tags');
+  const chips=el('div',section,null,'activity-tag-chips');
+  const picker=el('details',section,null,'activity-tag-options');
+  el('summary',picker,'Adicionar ou remover tags');
+  const search=field(picker,'Buscar ou criar tag','',draw);
+  search.type='search';
+  search.maxLength=48;
+  const list=el('div',picker,null,'activity-tag-results');
+  const create=button(picker,'Criar tag',createTag);
+  create.classList.add('activity-tag-create');
+  const messages=el('p',picker,null,'muted');
+  messages.setAttribute('role','status');
+  const known=new Map();
+  for (const name of [...activityTags,...entry.tags]) {
+    const id=normalizeLessonSearch(name);
+    if (!known.has(id)) known.set(id,name);
+  }
+  picker.addEventListener('toggle',()=>{if (picker.open) search.focus();});
+  search.onkeydown=event=>{
+    if (event.key!=='Enter') return;
+    event.preventDefault();
+    const id=normalizeLessonSearch(search.value);
+    if (!id) return;
+    if (known.has(id)) change(id,true);
+    else createTag();
+  };
+
+  function change(id,checked) {
+    entry.tags=entry.tags.filter(name=>normalizeLessonSearch(name)!==id);
+    if (checked) entry.tags.push(known.get(id));
+    draw();
+  }
+  function createTag() {
+    const name=search.value.trim().replace(/\s+/g,' ');
+    const id=normalizeLessonSearch(name);
+    if (!id || name.length>48) return;
+    if (!known.has(id)) known.set(id,name);
+    search.value='';
+    change(id,true);
+    search.focus();
+    messages.textContent='Tag '+known.get(id)+' selecionada.';
+  }
+  function draw() {
+    const focusId=list.contains(document.activeElement) ? document.activeElement.dataset.activityTagId : null;
+    const selected=new Set(entry.tags.map(normalizeLessonSearch));
+    chips.replaceChildren();
+    for (const name of entry.tags) {
+      const control=button(chips,name+' ×',()=>{
+        change(normalizeLessonSearch(name),false);
+        if (picker.open) search.focus();
+        else picker.querySelector('summary').focus();
+      },'lesson-tag activity-tag-chip');
+      control.setAttribute('aria-label','Remover tag '+name);
+    }
+    list.replaceChildren();
+    const term=normalizeLessonSearch(search.value);
+    for (const [id,name] of [...known].sort(([,a],[,b])=>a.localeCompare(b,'pt-BR'))) {
+      if (!id.includes(term)) continue;
+      const label=el('label',list,null,'lesson-access-option');
+      const check=el('input',label);
+      check.type='checkbox';
+      check.checked=selected.has(id);
+      check.dataset.activityTagId=id;
+      check.onchange=()=>change(id,check.checked);
+      el('span',label,name,'lesson-tag');
+      if (id===focusId) check.focus({preventScroll:true});
+    }
+    create.hidden=!term || known.has(term);
+    if (!create.hidden) create.textContent='Criar tag “'+search.value.trim()+'”';
+    messages.textContent=list.children.length?'':term?'Nenhuma tag corresponde à busca.':'Nenhuma tag cadastrada.';
+  }
+  draw();
 }
 
 function activityFields(parent, current, onTypeChange) {
   field(parent,'Título da atividade',current.title,value=>{current.title=value;}).maxLength=120;
-  field(parent,'Tags separadas por vírgula',current.tags.join(', '),value=>{
-    current.tags=value.split(',').map(tag=>tag.trim()).filter(Boolean);
-  });
+  activityTagPicker(parent,current);
   const type=el('select',el('label',parent,'Tipo de atividade'));
   for (const [value,label] of Object.entries(activityLabels)) el('option',type,label).value=value;
   type.value=current.block.type;
@@ -598,11 +685,29 @@ function activityFields(parent, current, onTypeChange) {
       type.value=current.block.type;
       return;
     }
-    current.block=newLessonBlock(type.value);
+    current.block=chordTypes.includes(type.value)
+      ? {type:type.value,body:'',prompt:'keyboard',responses:['symbol'],match:'pitch',audio:true,items:[newChordItem()]}
+      : newLessonBlock(type.value);
+    current.confirmed=false;
     if (type.value==='Atividade') current.block.correct=0;
     onTypeChange();
   };
   const block=current.block;
+  if (chordTypes.includes(block.type)) { editChordActivity(parent,block); return; }
+  const confirm = el('label',parent,null,'lesson-access-option');
+  const checked=el('input',confirm);
+  checked.type='checkbox';
+  checked.checked=current.confirmed===true;
+  checked.onchange=()=>{current.confirmed=checked.checked;};
+  el('span',confirm,'Revisei e confirmo o gabarito');
+  parent.addEventListener('input',event=>{
+    if (event.target===checked || !event.target.closest('.activity-answer-content')) return;
+    checked.checked=current.confirmed=false;
+  });
+  parent=el('div',parent,null,'activity-answer-content');
+  if (['Pauta musical','Piano','Embed'].includes(block.type)) {
+    field(parent,'Gabarito ou critério de correção',block.answerKey,value=>{block.answerKey=value;},true);
+  }
   if (isMusicType(block.type)) { mountMusic(el('div',parent),block,true); return; }
   if (block.type==='Embed') {
     field(parent,'Link HTTPS ou HTML do jogo',block.body,value=>{block.body=value;},true);
@@ -616,6 +721,229 @@ function activityFields(parent, current, onTypeChange) {
   correct.type='number';
   correct.min=1;
   field(parent,'Feedback do acerto',block.feedback,value=>{block.feedback=value;},true);
+}
+
+function newChordItem() {
+  return {notes:'',symbol:'',quality:'',answers:{},confirmed:false};
+}
+
+function choiceField(parent,label,options,value,onChange) {
+  const select=el('select',el('label',parent,label));
+  for (const [id,title] of Object.entries(options)) el('option',select,title).value=id;
+  select.value=value;
+  select.onchange=()=>onChange(select.value);
+  return select;
+}
+
+function checkField(parent,label,value,onChange) {
+  const wrapper=el('label',parent,null,'lesson-access-option');
+  const input=el('input',wrapper);
+  input.type='checkbox';
+  input.checked=Boolean(value);
+  input.onchange=()=>onChange(input.checked);
+  el('span',wrapper,label);
+  return input;
+}
+
+function editChordActivity(parent,block) {
+  const classification=block.type===chordTypes[0];
+  const configuration=el('div',parent);
+  const items=el('div',parent);
+  field(configuration,'Instrução compartilhada',block.body,value=>{block.body=value;},true);
+  const controls=el('div',configuration);
+  function changeSetup() {
+    for (const item of block.items) item.confirmed=false;
+    drawSetup();
+    drawItems();
+  }
+  function drawSetup() {
+    controls.replaceChildren();
+    const formats=classification ? {keyboard:'Teclado',staff:'Pauta'} : representations;
+    choiceField(controls,'Representação inicial',formats,block.prompt,value=>{
+      block.prompt=value;
+      block.responses=answerFormats(block);
+      if (value==='staff') block.scratch=false;
+      changeSetup();
+    });
+    if (classification) checkField(controls,'Pedir também o nome ou a cifra',block.nameRequired,value=>{
+      block.nameRequired=value;changeSetup();
+    });
+    else {
+      const answers=el('fieldset',controls);
+      el('legend',answers,'Formatos de resposta');
+      for (const [id,label] of Object.entries(representations)) {
+        if (id===block.prompt) continue;
+        checkField(answers,label,answerFormats(block).includes(id),checked=>{
+          const next=new Set(answerFormats(block));
+          if (checked) next.add(id);
+          else next.delete(id);
+          block.responses=[...next];
+          if (id==='staff' && checked) block.scratch=false;
+          changeSetup();
+        });
+      }
+      if (block.prompt!=='staff' && !answerFormats(block).includes('staff')) {
+        checkField(controls,'Oferecer pauta como rascunho opcional',block.scratch,value=>{block.scratch=value;});
+      }
+      if (answerFormats(block).some(format=>format!=='symbol')) {
+        choiceField(controls,'Critério para as notas',{
+          pitch:'Mesmo som e oitava',spelling:'Grafia e oitava exatas na pauta',class:'Mesmas classes de altura, em qualquer oitava'
+        },block.match,value=>{block.match=value;changeSetup();});
+      }
+    }
+    checkField(controls,'Permitir ouvir os acordes',block.audio,value=>{block.audio=value;});
+  }
+  function drawItems() {
+    items.replaceChildren();
+    const progress=el('p',items,null,'muted');
+    progress.setAttribute('role','status');
+    function updateProgress() {
+      const ready=block.items.filter(item=>item.confirmed && chordItemReady(block,item)).length;
+      progress.textContent=ready+' de '+block.items.length+' itens com gabarito confirmado';
+    }
+    block.items.forEach((item,index)=>{
+      const card=el('fieldset',items,null,'chord-item');
+      el('legend',card,'Item '+String.fromCharCode(97+index)+')');
+      let confirmation, status;
+      const changed=()=>{
+        item.confirmed=false;
+        if (confirmation) confirmation.checked=false;
+        updateProgress();
+        if (status) status.textContent='';
+      };
+      if (block.prompt==='symbol') field(card,'Cifra apresentada',item.symbol,value=>{item.symbol=value;changed();});
+      else {
+        const notes=field(card,'Notas apresentadas',item.notes,value=>{item.notes=value;changed();});
+        notes.placeholder='C4 E4 G4';
+        notes.setAttribute('aria-describedby','chord-notation-help');
+      }
+      el('h3',card,'Gabarito');
+      if (classification) {
+        choiceField(card,'Classificação correta',{'':'Selecione',...chordQualities},item.quality,value=>{item.quality=value;changed();});
+      }
+      const expected=classification ? (block.nameRequired?['symbol']:[]) : answerFormats(block);
+      for (const format of expected) {
+        const input=field(card,'Resposta em '+representations[format],item.answers[format],value=>{
+          item.answers[format]=value;changed();
+        });
+        input.placeholder=format==='symbol'?'C ou Cmaj (separe equivalências com |)':'C4 E4 G4';
+      }
+      if (block.prompt!=='symbol' && (classification || expected.includes('symbol'))) button(card,'Sugerir gabarito',()=>{
+        const suggested=suggestTriad(item.notes);
+        if (!suggested) { status.textContent='Sem uma sugestão segura para estas notas. Preencha o gabarito.';return; }
+        if (classification) item.quality=suggested.quality;
+        if (expected.includes('symbol')) item.answers.symbol=suggested.symbol;
+        item.confirmed=false;
+        drawItems();
+        const itemCard=items.querySelectorAll('.chord-item')[index];
+        itemCard.querySelector('.chord-item-status').textContent='Sugestão preenchida. Revise antes de confirmar.';
+        itemCard.querySelector('.chord-confirm-key').focus();
+      });
+      confirmation=checkField(card,'Revisei e confirmo o gabarito deste item',item.confirmed,checked=>{
+        item.confirmed=checked && chordItemReady(block,item);
+        confirmation.checked=item.confirmed;
+        status.textContent=checked && !item.confirmed?'Preencha a representação e todas as respostas esperadas. Use de 2 a 8 notas e mantenha o acorde dentro de três oitavas no teclado.':'';
+        updateProgress();
+      });
+      confirmation.classList.add('chord-confirm-key');
+      status=el('p',card,null,'chord-item-status muted');
+      status.setAttribute('role','status');
+      if (block.items.length>1) button(card,'Remover item',()=>{block.items.splice(index,1);drawItems();},'danger-action');
+    });
+    updateProgress();
+  }
+  const help=el('p',controls.parentElement,'Use a letra da nota, o acidente se houver e a oitava (C4, F#4, Bb4). Para as cifras, você pode registrar grafias alternativas com |.','muted');
+  help.id='chord-notation-help';
+  button(parent,'Adicionar item',()=>{block.items.push(newChordItem());drawItems();items.lastElementChild.querySelector('input')?.focus();});
+  drawSetup();
+  drawItems();
+}
+
+function chordKeyboardStart(notes) {
+  const minimum=notes.length?Math.min(...notes.map(noteNumber)):48;
+  return 'C'+Math.max(2,Math.min(4,Math.floor(minimum/12)));
+}
+
+function chordStaffInput(parent,label,onChange) {
+  const group=el('fieldset',parent,null,'chord-staff-input');
+  el('legend',group,label);
+  const staff=el('div',group,null,'chord-staff');
+  staff.setAttribute('role','img');
+  const controls=el('div',group,null,'chord-note-controls');
+  const pitch=choiceField(controls,'Nota',{C:'Dó',D:'Ré',E:'Mi',F:'Fá',G:'Sol',A:'Lá',B:'Si'},'C',()=>{});
+  const accidental=choiceField(controls,'Acidente',{'':'Natural','#':'Sustenido',b:'Bemol','##':'Dobrado sustenido',bb:'Dobrado bemol'},'',()=>{});
+  const octave=choiceField(controls,'Oitava',{2:'2',3:'3',4:'4',5:'5',6:'6'},'4',()=>{});
+  const chips=el('div',group,null,'activity-tag-chips');
+  let notes=[];
+  function update() {
+    drawChordStaff(staff,notes);
+    staff.setAttribute('aria-label',notes.length?'Pauta com '+notes.join(', '):'Pauta vazia');
+    chips.replaceChildren();
+    for (const note of notes) button(chips,'Remover '+note,()=>{
+      notes=notes.filter(value=>value!==note);
+      update();
+      pitch.focus();
+    });
+    onChange(notes.join(' '));
+  }
+  button(controls,'Adicionar nota',()=>{
+    const note=pitch.value+accidental.value+octave.value;
+    if (notes.length<8 && !notes.includes(note)) {notes.push(note);update();}
+  });
+  update();
+}
+
+function renderChordActivity(parent,block) {
+  const classification=block.type===chordTypes[0];
+  el('p',parent,block.body,'reading');
+  for (const [index,item] of block.items.entries()) {
+    const section=el('section',parent,null,'chord-item');
+    el('h3',section,'Item '+String.fromCharCode(97+index)+')');
+    const notes=chordNotes(item.notes);
+    if (block.prompt==='symbol') el('p',section,item.symbol,'chord-symbol');
+    else if (block.prompt==='staff') {
+      const staff=el('div',section,null,'chord-staff');
+      staff.setAttribute('role','img');
+      staff.setAttribute('aria-label','Pauta do acorde');
+      drawChordStaff(staff,notes);
+    } else {
+      const keyboard=el('div',section,null,'piano-block chord-keyboard');
+      mountChordKeyboard(keyboard,chordKeyboardStart(notes),notes.map(noteNumber),block.audio);
+    }
+    if (block.prompt!=='symbol' && block.audio && notes.length) {
+      button(section,'Ouvir acorde',()=>playChord(notes.map(noteNumber)));
+    }
+    const answers={};
+    const response=el('div',section);
+    if (classification) choiceField(response,'Classificação',{'':'Selecione',...chordQualities},'',value=>{answers.quality=value;});
+    const formats=classification ? (block.nameRequired?['symbol']:[]) : answerFormats(block);
+    for (const format of formats) {
+      if (format==='symbol') field(response,'Cifra ou nome do acorde','',value=>{answers.symbol=value;});
+      else if (format==='staff') chordStaffInput(response,'Escreva o acorde na pauta',value=>{answers.staff=value;});
+      else {
+        el('p',response,'Selecione as teclas do acorde.');
+        const keyboard=el('div',response,null,'piano-block chord-keyboard');
+        mountChordKeyboard(keyboard,chordKeyboardStart(chordNotes(item.answers.keyboard)),[],block.audio,
+          selected=>{answers.keyboard=selected.join(' ');});
+      }
+    }
+    if (block.scratch && !classification) {
+      const scratch=el('details',section);
+      el('summary',scratch,'Pauta de rascunho (opcional)');
+      chordStaffInput(scratch,'Rascunho na pauta',()=>{});
+    }
+    const feedback=el('p',section,null,'chord-feedback');
+    feedback.setAttribute('role','status');
+    button(section,'Verificar resposta',()=>{
+      const required=classification?['quality',...formats]:formats;
+      if (required.some(format=>!answers[format]?.trim())) {feedback.textContent='Preencha todas as respostas do item.';return;}
+      const results=required.map(format=>format==='quality' ? answers.quality===item.quality : format==='symbol' ?
+        symbolMatch(answers.symbol,item.answers.symbol) : chordMatch(answers[format],item.answers[format],
+          format==='keyboard' && block.match==='spelling'?'pitch':block.match));
+      const errors=required.filter((_,i)=>!results[i]).map(format=>format==='quality'?'Classificação':representations[format]);
+      feedback.textContent=errors.length?'Revise: '+errors.join(', ')+'.':'Resposta correta!';
+    },'primary');
+  }
 }
 
 function previewActivity(title,block,onInsert) {
@@ -645,7 +973,7 @@ function chooseBankActivity(onSelect) {
   const list=el('div',dialog,null,'lesson-module-list');
   function draw() {
     list.replaceChildren();
-    for (const entry of filterActivities(search.value,'')) {
+    for (const entry of filterActivities(search.value,'').filter(item=>item.number>0)) {
       const row=el('div',list,null,'card lesson-module-row');
       el('strong',row,entry.title);
       el('small',row,activityLabels[entry.block.type]);
@@ -674,10 +1002,10 @@ function copyActivityToBank(block) {
   const entry={id:crypto.randomUUID(),base:0,title:block.type==='Atividade'?block.body.slice(0,120):'',tags:[],block:structuredClone(block)};
   if (entry.block.type==='Embed') entry.block.body=embedUrl(entry.block.body)?.href ?? entry.block.body;
   field(dialog,'Título da atividade',entry.title,value=>{entry.title=value;}).maxLength=120;
-  field(dialog,'Tags separadas por vírgula','',value=>{entry.tags=value.split(',').map(tag=>tag.trim()).filter(Boolean);});
+  activityTagPicker(dialog,entry);
   el('p',dialog,null,'dialog-status').setAttribute('role','status');
   button(dialog,'Salvar atividade',async()=>{
-    if (await commit({kind:'save-bank-activity',...entry},'Atividade copiada para o banco.')) dialog.close();
+    if (await commit({kind:'save-bank-activity',...entry,incomplete:true},'Atividade copiada como rascunho para o banco.')) dialog.close();
   },'primary');
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   showDismissibleDialog(dialog);

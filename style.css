@@ -457,3 +457,19 @@ dialog#panel {
 .activity-preview-compact { max-width:375px; }
 .bank-activity-content { margin-block:20px; }
 @media(max-width:640px){ .activity-filters { grid-template-columns:1fr;gap:0; } }
+
+.activity-tag-picker { min-width:0; margin:12px 0; padding:10px 12px; border:1px solid var(--line); border-radius:var(--control-radius); }
+.activity-tag-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.activity-tag-chip { min-height:32px; border-color:#b2cdba; }
+.activity-tag-options > summary { color:var(--accent); padding-block:10px; }
+.activity-tag-results { max-height:200px; overflow:auto; }
+
+.chord-item { min-width:0; margin:16px 0; padding:12px; border:1px solid var(--line); border-radius:var(--control-radius); }
+.chord-item h3 { margin-block:8px; }
+.chord-staff { overflow-x:auto; margin-block:8px; background:white; }
+.chord-staff svg { display:block; }
+.chord-keyboard { margin:10px 0; }
+.chord-note-controls { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.chord-note-controls label { margin:0; }
+.chord-staff-input { min-width:0; margin-block:12px; }
+.chord-symbol { font-size:1.5rem; font-weight:700; }

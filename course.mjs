@@ -1,4 +1,4 @@
-import {bankBlockType,resolveBankBlock,saveBankActivity} from './activity-bank.mjs';
+import {activityTagCatalog,bankBlockType,resolveBankBlock,saveBankActivity} from './activity-bank.mjs';
 import {updateLessonTags} from './lesson-tags.mjs';
 const wordAssetPath = /^\/api\/word-image\?id=[a-f0-9]{64}$/;
 import { validMusicBlock, musicPublicationError } from './music-validation.mjs';
@@ -215,7 +215,7 @@ export async function handleCourse(request, user, store) {
         return {
           editor,
           course: editor ? published : published.filter(lesson => lesson.materials.length),
-          ...(editor ? {editorCourse:view(course,true),lessonTags:tags,activities:activities.map(({id,versions})=>({id,...versions.at(-1)}))} : {})
+          ...(editor ? {editorCourse:view(course,true),lessonTags:tags,activityTags:[...activityTagCatalog(activities).values()],activities:activities.map(({id,versions,pending})=>({id,...(versions.at(-1) ?? pending),number:versions.at(-1)?.number ?? 0,pending}))} : {})
         };
       };
       if (!write) return json(payload());
