@@ -77,6 +77,7 @@ export function PianoKeyboard({
               }
             }}
             aria-label={`Nota ${key.noteId}`}
+            aria-pressed={learnerSelectedNoteIds ? activeLearnerSelected.has(key.noteId) : undefined}
             disabled={!interactive}
           >
             {showNoteNames ? <span className="piano-note-label">{getPitchClass(key.noteId)}</span> : null}
@@ -97,6 +98,7 @@ export function PianoKeyboard({
               }
             }}
             aria-label={`Nota ${key.noteId}`}
+            aria-pressed={learnerSelectedNoteIds ? activeLearnerSelected.has(key.noteId) : undefined}
             disabled={!interactive}
           >
             {showNoteNames ? <span className="piano-note-label piano-note-label-black">{getPitchClass(key.noteId)}</span> : null}

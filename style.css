@@ -473,3 +473,17 @@ dialog#panel {
 .chord-note-controls label { margin:0; }
 .chord-staff-input { min-width:0; margin-block:12px; }
 .chord-symbol { font-size:1.5rem; font-weight:700; }
+
+.chord-staff-editable { cursor:crosshair; border:1px solid var(--line); border-radius:8px; }
+.chord-staff-editable svg { max-width:100%; height:auto; }
+.chord-staff-input > details { margin-block:8px; }
+
+.chord-author-item > summary { font-weight:700; }
+.chord-author-item:not([open]) { padding-block:2px; }
+.chord-keyboard-keys { overflow-x:auto; }
+.chord-keyboard-keys .piano-key { min-width:0; padding-inline:0; }
+.chord-keyboard-stimulus .piano-keyboard { min-width:768px; }
+.chord-keyboard-octave { max-width:8rem; }
+.chord-response-field { margin-block:12px; }
+.chord-feedback:empty { display:none; }
+.chord-feedback { font-weight:600; }

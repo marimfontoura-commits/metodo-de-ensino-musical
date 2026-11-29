@@ -92,11 +92,14 @@ export function playChord(notes: number[]) {
 export function drawChordStaff(host: HTMLDivElement, notes: string[]) {
   host.replaceChildren()
   const renderer = new Renderer(host, Renderer.Backends.SVG)
-  renderer.resize(275, 160)
+  const height=235
+  renderer.resize(275, height)
+  host.querySelector('svg')?.setAttribute('viewBox', `0 0 275 ${height}`)
   const context = renderer.getContext()
-  const stave = new Stave(8, 28, 255)
+  const stave = new Stave(8, 60, 255)
   stave.addClef('treble').setContext(context).draw()
-  if (!notes.length) return
+  const placement = {bottomLine:stave.getYForLine(4), step:(stave.getYForLine(4)-stave.getYForLine(3))/2}
+  if (!notes.length) return placement
   const chord = new StaveNote({ clef:'treble',duration:'w',
     keys:notes.map(note=>note[0].toLowerCase()+'/'+note.at(-1)) })
   notes.forEach((note,index)=>{
@@ -106,31 +109,46 @@ export function drawChordStaff(host: HTMLDivElement, notes: string[]) {
   const voice=new Voice({numBeats:4,beatValue:4}).addTickables([chord])
   new Formatter().joinVoices([voice]).format([voice],140)
   voice.draw(context,stave)
+  return placement
 }
 
-function ChordKeyboard({start,notes,onChange,audio}: {
-  start: string; notes: number[]; onChange?: (notes:string[])=>void; audio: boolean
+function ChordKeyboard({start,notes,onChange,audio,initial}: {
+  start: string; notes: number[]; onChange?: (notes:string[])=>void; audio: boolean; initial:string[]
 }) {
-  const model=generatePianoKeyboard(start,3)
   const offset=(note:string)=> {
     const keys=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
     return Number(note.at(-1))*12+keys.indexOf(note.slice(0,-1))
   }
-  const [selected,setSelected]=useState<string[]>([])
-  const highlights=new Set(model.keys.filter(key=>notes.includes(offset(key.noteId))).map(key=>key.noteId))
-  return <PianoKeyboard keys={model.keys} totalWhites={model.totalWhites}
-    showNoteNames={Boolean(onChange)} highlightedNoteIds={highlights} learnerSelectedNoteIds={new Set(selected)}
-    interactive={Boolean(onChange)||audio} onPress={note=>{
-      if (audio) playChord([offset(note)])
-      if (!onChange) return
-      const next=selected.includes(note)?selected.filter(value=>value!==note):[...selected,note]
-      setSelected(next)
-      onChange(next)
-    }} />
+  const [selected,setSelected]=useState<string[]>(initial)
+  const [octave,setOctave]=useState(Number(start.at(-1)))
+  const model=onChange ? generatePianoKeyboard('C4',1) : generatePianoKeyboard(start,3)
+  const keys=onChange ? model.keys.map(key=>({...key,noteId:key.noteId.slice(0,-1)+octave})) : model.keys
+  const highlights=new Set(keys.filter(key=>notes.includes(offset(key.noteId))).map(key=>key.noteId))
+  return <>
+    {onChange ? <label className="chord-keyboard-octave">Oitava
+      <select value={octave} onChange={event=>setOctave(Number(event.target.value))}>
+        {[2,3,4,5,6].map(value=><option key={value} value={value}>{value}</option>)}
+      </select>
+    </label> : null}
+    <div className={onChange?'chord-keyboard-keys':'chord-keyboard-keys chord-keyboard-stimulus'}>
+      <PianoKeyboard keys={keys} totalWhites={model.totalWhites}
+        showNoteNames={Boolean(onChange)} highlightedNoteIds={highlights} learnerSelectedNoteIds={onChange?new Set(selected):undefined}
+        interactive={Boolean(onChange)||audio} onPress={note=>{
+          if (audio) playChord([offset(note)])
+          if (!onChange) return
+          if (!selected.includes(note) && selected.length>=8) return
+          const next=selected.includes(note)?selected.filter(value=>value!==note):[...selected,note]
+          setSelected(next)
+          onChange(next)
+        }} />
+    </div>
+    {onChange ? <p aria-live="polite">Notas selecionadas: {selected.length?selected.join(', '):'nenhuma'}</p> : null}
+    {onChange && audio ? <button type="button" disabled={!selected.length} onClick={()=>playChord(selected.map(offset))}>Ouvir acorde selecionado</button> : null}
+  </>
 }
 
-export function mountChordKeyboard(host: HTMLElement,start: string,notes: number[],audio: boolean,onChange?: (notes:string[])=>void) {
+export function mountChordKeyboard(host: HTMLElement,start: string,notes: number[],audio: boolean,onChange?: (notes:string[])=>void,initial:string[]=[]) {
   const root=createRoot(host)
   roots.set(host,root)
-  root.render(<ChordKeyboard start={start} notes={notes} audio={audio} onChange={onChange}/>)
+  root.render(<ChordKeyboard start={start} notes={notes} audio={audio} onChange={onChange} initial={initial}/>)
 }

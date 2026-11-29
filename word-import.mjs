@@ -23,6 +23,68 @@ async function optimizeImage(source) {
   throw new Error('Não foi possível reduzir uma imagem para salvar no material.');
 }
 
+function markFootnoteTerm(doc, marker, definition) {
+  const paragraph = marker.closest('p,h1,h2,h3,h4,h5,h6,li,td,th');
+  if (!paragraph || marker.closest('a,[data-glossary]')) return false;
+  const walker = doc.createTreeWalker(paragraph, 5); // Elements and text nodes
+  let runs = [];
+  let text = '';
+  for (let node = walker.nextNode(); node && node !== marker; node = walker.nextNode()) {
+    if (node.nodeType === 3 && node.data.length) {
+      runs.push({node, start:text.length});
+      text += node.data;
+    } else if (node.nodeType === 1 && node.matches('br,img,sup,a,[data-glossary]')) {
+      runs = [];
+      text = '';
+      while (walker.lastChild()) {}
+    }
+  }
+  const match = /([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-’'][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)[\s\p{P}]*$/u.exec(text);
+  if (!match) return false;
+
+  const start = runs.findLast(run => run.start <= match.index);
+  const endOffset = match.index + match[1].length - 1;
+  const end = runs.findLast(run => run.start <= endOffset);
+  const range = doc.createRange();
+  range.setStart(start.node, match.index - start.start);
+  range.setEnd(end.node, endOffset + 1 - end.start);
+  const term = doc.createElement('span');
+  term.dataset.glossary = definition;
+  term.append(range.extractContents());
+  range.insertNode(term);
+  marker.remove();
+  return true;
+}
+
+function importFootnotes(doc, heading, warnings) {
+  const notes = new Map();
+  for (const item of doc.body.querySelectorAll(':scope > ol > li[id^="footnote-"]')) {
+    item.querySelectorAll('a[href^="#footnote-ref-"]').forEach(backlink => backlink.remove());
+    const definition = [...item.children].map(node => node.textContent.trim()).filter(Boolean).join(' ');
+    const entries = notes.get(item.id) ?? [];
+    entries.push({item, definition});
+    notes.set(item.id, entries);
+  }
+
+  for (const reference of doc.body.querySelectorAll('sup > a[id^="footnote-ref-"][href^="#footnote-"]')) {
+    const entries = notes.get(reference.getAttribute('href').slice(1));
+    const note = entries?.shift();
+    const marker = reference.parentElement;
+    const title = marker.closest('h1,h2');
+    const discardedText = marker.closest('.word-caption') ||
+      (title?.tagName === heading && title.parentElement === doc.body && !title.querySelector('img'));
+    if (note?.definition && note.definition.length <= 4000 && !note.item.querySelector('img') &&
+        !discardedText && markFootnoteTerm(doc, marker, note.definition)) {
+      const list = note.item.parentElement;
+      note.item.remove();
+      if (!list.children.length) list.remove();
+    } else {
+      note?.item.prepend(reference.textContent + ' ');
+      warnings.add('Algumas notas de rodapé precisam de revisão para virar glossário.');
+    }
+  }
+}
+
 export async function convertWord(arrayBuffer, {parse, clean, filename, reduceImage = optimizeImage}) {
   const warnings = new Set();
   const converted = await mammoth.convertToHtml({arrayBuffer}, {
@@ -52,6 +114,7 @@ export async function convertWord(arrayBuffer, {parse, clean, filename, reduceIm
 
   const doc = parse(converted.value);
   const heading = doc.body.querySelector(':scope > h1') ? 'H1' : 'H2';
+  importFootnotes(doc, heading, warnings);
   const baseTitle = filename.replace(/\.docx$/i, '').trim().slice(0,250) || 'Material importado';
   const materials = [];
   let current = {title:baseTitle, blocks:[]};

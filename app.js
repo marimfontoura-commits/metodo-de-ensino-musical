@@ -1,4 +1,4 @@
-import {chordTypes, representations, chordQualities, chordNotes, noteNumber, chordMatch, symbolMatch, suggestTriad, answerFormats, chordItemReady} from './chord-activities.mjs';
+import {chordTypes, representations, chordQualities, chordNotes, noteNumber, evaluateChordNotes, symbolMatch, suggestTriad, answerFormats, chordItemIssue} from './chord-activities.mjs';
 import {normalizeLessonSearch,searchEditorLessons} from './lesson-tags.mjs';
 import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
@@ -589,7 +589,15 @@ function renderActivityEditor() {
   button(actions,'Prévia',()=>previewActivity(activityDraft.title,activityDraft.block));
   const save = incomplete => async () => {
     if (!await commit({kind:'save-bank-activity',...activityDraft,incomplete},
-      incomplete?'Rascunho salvo.':'Atividade disponível no banco.')) return;
+      incomplete?'Rascunho salvo.':'Atividade disponível no banco.')) {
+      if (!incomplete && chordTypes.includes(activityDraft.block.type)) {
+        const {block}=activityDraft;
+        const index=block.items.findIndex(item=>!item.confirmed || chordItemIssue(block,item));
+        const panel=editor.querySelectorAll('.chord-author-item')[index];
+        if (panel) {panel.open=true;panel.querySelector('summary').focus();}
+      }
+      return;
+    }
     activityDraft=null;
     render();
     main.querySelector('h1')?.focus();
@@ -686,7 +694,7 @@ function activityFields(parent, current, onTypeChange) {
       return;
     }
     current.block=chordTypes.includes(type.value)
-      ? {type:type.value,body:'',prompt:'keyboard',responses:['symbol'],match:'pitch',audio:true,items:[newChordItem()]}
+      ? {type:type.value,body:'',prompt:'keyboard',responses:['symbol'],match:'pitch',criteria:{bass:false,closed:false,symbolBass:false},audio:true,items:[newChordItem()]}
       : newLessonBlock(type.value);
     current.confirmed=false;
     if (type.value==='Atividade') current.block.correct=0;
@@ -751,10 +759,14 @@ function editChordActivity(parent,block) {
   const items=el('div',parent);
   field(configuration,'Instrução compartilhada',block.body,value=>{block.body=value;},true);
   const controls=el('div',configuration);
+  let openItem=0;
   function changeSetup() {
     for (const item of block.items) item.confirmed=false;
+    const active=document.activeElement;
+    const position=[...controls.querySelectorAll('input,select')].indexOf(active);
     drawSetup();
     drawItems();
+    controls.querySelectorAll('input,select')[position]?.focus({preventScroll:true});
   }
   function drawSetup() {
     controls.replaceChildren();
@@ -765,7 +777,7 @@ function editChordActivity(parent,block) {
       if (value==='staff') block.scratch=false;
       changeSetup();
     });
-    if (classification) checkField(controls,'Pedir também o nome ou a cifra',block.nameRequired,value=>{
+    if (classification) checkField(controls,'Pedir também a cifra do acorde',block.nameRequired,value=>{
       block.nameRequired=value;changeSetup();
     });
     else {
@@ -788,8 +800,19 @@ function editChordActivity(parent,block) {
       if (answerFormats(block).some(format=>format!=='symbol')) {
         choiceField(controls,'Critério para as notas',{
           pitch:'Mesmo som e oitava',spelling:'Grafia e oitava exatas na pauta',class:'Mesmas classes de altura, em qualquer oitava'
-        },block.match,value=>{block.match=value;changeSetup();});
+        },block.match,value=>{block.match=value;block.criteria??={};changeSetup();});
+        checkField(controls,'Exigir a mesma nota no baixo',block.criteria?.bass,value=>{
+          (block.criteria??={}).bass=value;changeSetup();
+        });
+        checkField(controls,'Exigir posição fechada (dentro de uma oitava)',block.criteria?.closed,value=>{
+          (block.criteria??={}).closed=value;changeSetup();
+        });
       }
+    }
+    if (block.nameRequired || (!classification && answerFormats(block).includes('symbol'))) {
+      checkField(controls,'Considerar o baixo ao sugerir a cifra',block.criteria?.symbolBass,value=>{
+        (block.criteria??={}).symbolBass=value;changeSetup();
+      });
     }
     checkField(controls,'Permitir ouvir os acordes',block.audio,value=>{block.audio=value;});
   }
@@ -798,24 +821,40 @@ function editChordActivity(parent,block) {
     const progress=el('p',items,null,'muted');
     progress.setAttribute('role','status');
     function updateProgress() {
-      const ready=block.items.filter(item=>item.confirmed && chordItemReady(block,item)).length;
+      const ready=block.items.filter(item=>item.confirmed && !chordItemIssue(block,item)).length;
       progress.textContent=ready+' de '+block.items.length+' itens com gabarito confirmado';
     }
     block.items.forEach((item,index)=>{
-      const card=el('fieldset',items,null,'chord-item');
-      el('legend',card,'Item '+String.fromCharCode(97+index)+')');
+      const panel=el('details',items,null,'chord-item chord-author-item');
+      panel.open=index===openItem;
+      const summary=el('summary',panel);
+      function updateSummary() {
+        summary.textContent='Item '+(index+1)+' · '+(item.confirmed && !chordItemIssue(block,item)?'Validado':'Gabarito pendente');
+      }
+      updateSummary();
+      panel.addEventListener('toggle',()=>{
+        if (!panel.open || !panel.isConnected) return;
+        openItem=index;
+        for (const other of items.querySelectorAll('.chord-author-item[open]')) if (other!==panel) other.open=false;
+      });
+      const card=el('div',panel);
       let confirmation, status;
       const changed=()=>{
         item.confirmed=false;
         if (confirmation) confirmation.checked=false;
+        updateSummary();
         updateProgress();
         if (status) status.textContent='';
       };
       if (block.prompt==='symbol') field(card,'Cifra apresentada',item.symbol,value=>{item.symbol=value;changed();});
       else {
-        const notes=field(card,'Notas apresentadas',item.notes,value=>{item.notes=value;changed();});
-        notes.placeholder='C4 E4 G4';
-        notes.setAttribute('aria-describedby','chord-notation-help');
+        if (block.prompt==='staff') chordStaffInput(card,'Notas apresentadas na pauta',value=>{
+          item.notes=value;
+          changed();
+        },item.notes);
+        else {
+          chordKeyboardInput(card,'Notas apresentadas no teclado',item.notes,block.audio,value=>{item.notes=value;changed();});
+        }
       }
       el('h3',card,'Gabarito');
       if (classification) {
@@ -823,40 +862,100 @@ function editChordActivity(parent,block) {
       }
       const expected=classification ? (block.nameRequired?['symbol']:[]) : answerFormats(block);
       for (const format of expected) {
-        const input=field(card,'Resposta em '+representations[format],item.answers[format],value=>{
-          item.answers[format]=value;changed();
-        });
-        input.placeholder=format==='symbol'?'C ou Cmaj (separe equivalências com |)':'C4 E4 G4';
+        if (format==='staff') {
+          chordStaffInput(card,'Resposta esperada na pauta',value=>{item.answers.staff=value;changed();},item.answers.staff);
+          continue;
+        }
+        if (format==='keyboard') {
+          chordKeyboardInput(card,'Resposta esperada no teclado',item.answers[format],block.audio,value=>{
+            item.answers.keyboard=value;changed();
+          });
+        } else acceptedSymbols(card,item.answers.symbol,value=>{item.answers.symbol=value;changed();});
+
       }
       if (block.prompt!=='symbol' && (classification || expected.includes('symbol'))) button(card,'Sugerir gabarito',()=>{
-        const suggested=suggestTriad(item.notes);
+        const suggested=suggestTriad(item.notes,block.criteria?.symbolBass);
         if (!suggested) { status.textContent='Sem uma sugestão segura para estas notas. Preencha o gabarito.';return; }
         if (classification) item.quality=suggested.quality;
         if (expected.includes('symbol')) item.answers.symbol=suggested.symbol;
         item.confirmed=false;
+        openItem=index;
         drawItems();
         const itemCard=items.querySelectorAll('.chord-item')[index];
         itemCard.querySelector('.chord-item-status').textContent='Sugestão preenchida. Revise antes de confirmar.';
         itemCard.querySelector('.chord-confirm-key').focus();
       });
       confirmation=checkField(card,'Revisei e confirmo o gabarito deste item',item.confirmed,checked=>{
-        item.confirmed=checked && chordItemReady(block,item);
+        const issue=checked ? chordItemIssue(block,item) : '';
+        item.confirmed=checked && !issue;
         confirmation.checked=item.confirmed;
-        status.textContent=checked && !item.confirmed?'Preencha a representação e todas as respostas esperadas. Use de 2 a 8 notas e mantenha o acorde dentro de três oitavas no teclado.':'';
+        status.textContent=issue;
+        updateSummary();
         updateProgress();
       });
       confirmation.classList.add('chord-confirm-key');
       status=el('p',card,null,'chord-item-status muted');
       status.setAttribute('role','status');
-      if (block.items.length>1) button(card,'Remover item',()=>{block.items.splice(index,1);drawItems();},'danger-action');
+      const manage=el('div',card,null,'actions');
+      button(manage,'Duplicar item',()=>{
+        block.items.splice(index+1,0,{...structuredClone(item),confirmed:false});
+        openItem=index+1;
+        drawItems();
+        items.querySelectorAll('summary')[openItem]?.focus();
+      });
+      if (block.items.length>1) button(manage,'Remover item',()=>{
+        block.items.splice(index,1);
+        openItem=Math.min(index,block.items.length-1);
+        drawItems();
+      },'danger-action');
     });
     updateProgress();
   }
-  const help=el('p',controls.parentElement,'Use a letra da nota, o acidente se houver e a oitava (C4, F#4, Bb4). Para as cifras, você pode registrar grafias alternativas com |.','muted');
-  help.id='chord-notation-help';
-  button(parent,'Adicionar item',()=>{block.items.push(newChordItem());drawItems();items.lastElementChild.querySelector('input')?.focus();});
+  button(parent,'Adicionar item',()=>{
+    block.items.push(newChordItem());
+    openItem=block.items.length-1;
+    drawItems();
+    items.querySelectorAll('summary')[openItem]?.focus();
+  });
   drawSetup();
   drawItems();
+}
+
+function acceptedSymbols(parent,value,onChange) {
+  const group=el('fieldset',parent);
+  el('legend',group,'Cifras ou nomes aceitos');
+  const list=el('div',group);
+  const values=value?.split('|').filter(Boolean) ?? [];
+  const input=field(group,'Adicionar resposta aceita','',()=>{});
+  function draw() {
+    list.replaceChildren();
+    for (const [index,name] of values.entries()) button(list,name+' ×',()=>{
+      values.splice(index,1);onChange(values.join('|'));draw();input.focus();
+    },'lesson-tag activity-tag-chip').setAttribute('aria-label','Remover '+name);
+  }
+  function add() {
+    const name=input.value.trim();
+    if (!name || name.includes('|')) {input.setCustomValidity('Informe uma resposta por vez.');input.reportValidity();return;}
+    if (!values.includes(name)) {values.push(name);onChange(values.join('|'));draw();}
+    input.value='';
+    input.focus();
+  }
+  button(group,'Adicionar resposta',add);
+  input.oninput=()=>input.setCustomValidity('');
+  input.onkeydown=event=>{if (event.key==='Enter') {event.preventDefault();add();}};
+  draw();
+}
+
+function chordKeyboardInput(parent,label,initial,audio,onChange) {
+  const group=el('fieldset',parent,null,'chord-staff-input');
+  el('legend',group,label);
+  const notes=chordNotes(initial).map(note=>{
+    const number=noteNumber(note);
+    return ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][(number+120)%12]+Math.floor(number/12);
+  });
+  const host=el('div',group,null,'piano-block chord-keyboard');
+  mountChordKeyboard(host,'C'+(notes.length?notes[0].at(-1):4),[],audio,
+    selected=>onChange(selected.join(' ')),[...new Set(notes)]);
 }
 
 function chordKeyboardStart(notes) {
@@ -864,32 +963,65 @@ function chordKeyboardStart(notes) {
   return 'C'+Math.max(2,Math.min(4,Math.floor(minimum/12)));
 }
 
-function chordStaffInput(parent,label,onChange) {
+function chordStaffInput(parent,label,onChange,initial='') {
   const group=el('fieldset',parent,null,'chord-staff-input');
   el('legend',group,label);
-  const staff=el('div',group,null,'chord-staff');
-  staff.setAttribute('role','img');
+  el('p',group,'Escolha um acidente e clique na pauta para inserir ou remover uma nota.','muted');
   const controls=el('div',group,null,'chord-note-controls');
-  const pitch=choiceField(controls,'Nota',{C:'Dó',D:'Ré',E:'Mi',F:'Fá',G:'Sol',A:'Lá',B:'Si'},'C',()=>{});
-  const accidental=choiceField(controls,'Acidente',{'':'Natural','#':'Sustenido',b:'Bemol','##':'Dobrado sustenido',bb:'Dobrado bemol'},'',()=>{});
-  const octave=choiceField(controls,'Oitava',{2:'2',3:'3',4:'4',5:'5',6:'6'},'4',()=>{});
+  const accidental=choiceField(controls,'Acidente',{'':'Sem acidente','#':'Sustenido',b:'Bemol','##':'Dobrado sustenido',bb:'Dobrado bemol'},'',()=>{});
+  const staff=el('div',group,null,'chord-staff chord-staff-editable');
+  staff.setAttribute('role','img');
+  const alternative=el('details',group);
+  el('summary',alternative,'Adicionar pela nota e oitava');
+  const noteControls=el('div',alternative,null,'chord-note-controls');
+  const steps='CDEFGAB';
+  const pitch=choiceField(noteControls,'Nota',{C:'Dó',D:'Ré',E:'Mi',F:'Fá',G:'Sol',A:'Lá',B:'Si'},'C',()=>{});
+  const octave=choiceField(noteControls,'Oitava',{2:'2',3:'3',4:'4',5:'5',6:'6'},'4',()=>{});
   const chips=el('div',group,null,'activity-tag-chips');
-  let notes=[];
-  function update() {
-    drawChordStaff(staff,notes);
+  const status=el('p',group,null,'muted');
+  status.setAttribute('role','status');
+  let notes=chordNotes(initial);
+  let placement;
+  const position=note=>Number(note.at(-1))*7+steps.indexOf(note[0]);
+  function update(notify=false) {
+    placement=drawChordStaff(staff,[...notes].sort((a,b)=>position(a)-position(b)));
     staff.setAttribute('aria-label',notes.length?'Pauta com '+notes.join(', '):'Pauta vazia');
     chips.replaceChildren();
-    for (const note of notes) button(chips,'Remover '+note,()=>{
+    for (const note of notes) button(chips,note+' ×',()=>{
       notes=notes.filter(value=>value!==note);
-      update();
-      pitch.focus();
-    });
-    onChange(notes.join(' '));
+      status.textContent='';
+      update(true);
+      accidental.focus();
+    },'lesson-tag activity-tag-chip').setAttribute('aria-label','Remover nota '+note);
+    if (notify) onChange(notes.join(' '));
   }
-  button(controls,'Adicionar nota',()=>{
-    const note=pitch.value+accidental.value+octave.value;
-    if (notes.length<8 && !notes.includes(note)) {notes.push(note);update();}
-  });
+  function place(step,octave,toggle) {
+    const note=step+accidental.value+octave;
+    const index=notes.findIndex(value=>value[0]===step && value.at(-1)===String(octave));
+    if (index>=0) {
+      if (notes[index]===note && toggle) notes.splice(index,1);
+      else if (notes[index]===note) return;
+      else notes[index]=note;
+    } else {
+      if (notes.length>=8) {status.textContent='O acorde pode ter até 8 notas.';return;}
+      notes.push(note);
+    }
+    status.textContent='';
+    update(true);
+  }
+  staff.onclick=event=>{
+    const svg=staff.querySelector('svg');
+    if (!svg || !placement) return;
+    const box=svg.getBoundingClientRect();
+    if (!box.height || !box.width) return;
+    const x=(event.clientX-box.left)*275/box.width;
+    if (x<48 || x>265) return;
+    const y=(event.clientY-box.top)*235/box.height;
+    const index=4*7+2+Math.round((placement.bottomLine-y)/placement.step);
+    if (index<14 || index>48) return;
+    place(steps[index%7],Math.floor(index/7),true);
+  };
+  button(noteControls,'Adicionar nota',()=>place(pitch.value,Number(octave.value),false));
   update();
 }
 
@@ -904,7 +1036,7 @@ function renderChordActivity(parent,block) {
     else if (block.prompt==='staff') {
       const staff=el('div',section,null,'chord-staff');
       staff.setAttribute('role','img');
-      staff.setAttribute('aria-label','Pauta do acorde');
+      staff.setAttribute('aria-label',notes.length?'Pauta com as notas '+notes.join(', '):'Pauta do acorde');
       drawChordStaff(staff,notes);
     } else {
       const keyboard=el('div',section,null,'piano-block chord-keyboard');
@@ -914,18 +1046,19 @@ function renderChordActivity(parent,block) {
       button(section,'Ouvir acorde',()=>playChord(notes.map(noteNumber)));
     }
     const answers={};
+    const fields={};
     const response=el('div',section);
-    if (classification) choiceField(response,'Classificação',{'':'Selecione',...chordQualities},'',value=>{answers.quality=value;});
     const formats=classification ? (block.nameRequired?['symbol']:[]) : answerFormats(block);
-    for (const format of formats) {
-      if (format==='symbol') field(response,'Cifra ou nome do acorde','',value=>{answers.symbol=value;});
-      else if (format==='staff') chordStaffInput(response,'Escreva o acorde na pauta',value=>{answers.staff=value;});
-      else {
-        el('p',response,'Selecione as teclas do acorde.');
-        const keyboard=el('div',response,null,'piano-block chord-keyboard');
-        mountChordKeyboard(keyboard,chordKeyboardStart(chordNotes(item.answers.keyboard)),[],block.audio,
-          selected=>{answers.keyboard=selected.join(' ');});
-      }
+    const required=classification?['quality',...formats]:formats;
+    for (const format of required) {
+      const group=el('div',response,null,'chord-response-field');
+      const change=value=>{answers[format]=value;if (fields[format]) fields[format].textContent='';};
+      if (format==='quality') choiceField(group,'Classificação',{'':'Selecione',...chordQualities},'',change);
+      else if (format==='symbol') field(group,'Cifra', '',change);
+      else if (format==='staff') chordStaffInput(group,'Escreva o acorde na pauta',change);
+      else chordKeyboardInput(group,'Toque as notas do acorde','',block.audio,change);
+      fields[format]=el('p',group,null,'chord-feedback');
+      fields[format].setAttribute('role','status');
     }
     if (block.scratch && !classification) {
       const scratch=el('details',section);
@@ -935,13 +1068,19 @@ function renderChordActivity(parent,block) {
     const feedback=el('p',section,null,'chord-feedback');
     feedback.setAttribute('role','status');
     button(section,'Verificar resposta',()=>{
-      const required=classification?['quality',...formats]:formats;
-      if (required.some(format=>!answers[format]?.trim())) {feedback.textContent='Preencha todas as respostas do item.';return;}
-      const results=required.map(format=>format==='quality' ? answers.quality===item.quality : format==='symbol' ?
-        symbolMatch(answers.symbol,item.answers.symbol) : chordMatch(answers[format],item.answers[format],
-          format==='keyboard' && block.match==='spelling'?'pitch':block.match));
-      const errors=required.filter((_,i)=>!results[i]).map(format=>format==='quality'?'Classificação':representations[format]);
-      feedback.textContent=errors.length?'Revise: '+errors.join(', ')+'.':'Resposta correta!';
+      let allCorrect=required.length>0;
+      for (const format of required) {
+        const entered=answers[format];
+        let error;
+        if (!entered?.trim()) error='Preencha esta resposta.';
+        else if (format==='quality') error=entered===item.quality?'':'Confira a qualidade da tríade.';
+        else if (format==='symbol') error=symbolMatch(entered,item.answers.symbol)?'':'Confira a cifra do acorde.';
+        else error=evaluateChordNotes(entered,item.answers[format],
+          format==='keyboard' && block.match==='spelling'?'pitch':block.match,block.criteria);
+        fields[format].textContent=error || 'Correto.';
+        allCorrect &&= !error;
+      }
+      feedback.textContent=allCorrect?'Resposta correta!':'';
     },'primary');
   }
 }

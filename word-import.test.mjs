@@ -21,13 +21,16 @@ const image = '<w:r><w:drawing><wp:inline><wp:docPr id="1" name="Imagem" descr="
   '</wp:inline></w:drawing></w:r>';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aAYkAAAAASUVORK5CYII=';
 
-async function word(body, picture = Buffer.from(png,'base64')) {
+async function word(body, picture = Buffer.from(png,'base64'), footnotes = '') {
   const zip = new JSZip();
   zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="main" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
   zip.file('word/_rels/document.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/test.png"/></Relationships>');
   zip.file('word/media/test.png',picture);
   zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' + body + '</w:body></w:document>');
+  if (footnotes) {
+    zip.file('word/footnotes.xml','<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + footnotes + '</w:footnotes>');
+  }
   return zip.generateAsync({type:'arraybuffer'});
 }
 
@@ -45,6 +48,31 @@ test('converte títulos repetidos, tabelas, imagens e texto na ordem do Word', a
   assert.deepEqual(picture,{type:'Imagem',body:'data:image/png;base64,'+png,alt:'Teclado musical'});
   assert.match(after.body,/Depois.*<table>.*Célula/s);
   assert.match(output.materials[1].blocks[0].body,/Segundo material/);
+});
+
+test('converte notas de rodapé em glossário no trecho de origem e preserva notas sem termo', async () => {
+  const ref = id => '<w:r><w:footnoteReference w:id="' + id + '"/></w:r>';
+  const note = (id, definition) => '<w:footnote w:id="' + id + '">' + paragraph(definition) + '</w:footnote>';
+  const output = await convert(await word(
+    paragraph('Coros','Heading1') +
+    '<w:p><w:r><w:t xml:space="preserve">Para coros mis</w:t></w:r>' +
+    '<w:r><w:rPr><w:b/></w:rPr><w:t>tos</w:t></w:r>' + ref(1) +
+    '<w:r><w:t xml:space="preserve">, em posição</w:t></w:r>' + ref(2) + '</w:p>' +
+    '<w:p>' + ref(3) + '<w:r><w:t>Sem termo anterior</w:t></w:r></w:p>',
+    undefined,
+    note(1,'Coros com vozes graves e agudas.') + note(2,'Distribuição das notas do acorde.') + note(3,'Nota sem palavra de referência.')
+  ));
+  const body = parse(output.materials[0].blocks[0].body).body;
+  const terms = [...body.querySelectorAll('[data-glossary]')];
+  assert.deepEqual(terms.map(term => [term.textContent,term.dataset.glossary]), [
+    ['mistos','Coros com vozes graves e agudas.'],
+    ['posição','Distribuição das notas do acorde.']
+  ]);
+  assert.equal(terms[0].querySelector('strong')?.textContent,'tos');
+  assert.equal(body.querySelector('p').textContent,'Para coros mistos, em posição');
+  assert.match(body.querySelector('li').textContent,/Nota sem palavra de referência/);
+  assert.equal(body.querySelectorAll('li').length,1);
+  assert.match(output.warnings.join(' '),/notas de rodapé precisam de revisão/);
 });
 
 test('trata documentos sem Título 1, vazios, corrompidos e com imagem grande', async () => {
