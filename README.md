@@ -23,3 +23,5 @@ O professor cria as contas em **Alunos**, escolhe o usuário e a senha inicial e
 Em **Alunos → Selecionar aulas**, o professor pode liberar todas as aulas atuais e futuras ou escolher uma lista por estudante. A seleção usa o ID de cada aula. A trilha mostra apenas as aulas liberadas com materiais publicados, numeradas a partir de 1 na ordem do curso. A restrição vale também para o progresso, e as conclusões reaparecem se a aula for liberada de novo.
 
 Os materiais continuam no Netlify Blobs, no namespace `music-course`. As contas e o progresso são armazenados em `music-students`.
+
+O bloco **Áudio** recebe um MP3 de até 20 MB. O arquivo é enviado em partes e fica no Netlify Blobs, no namespace `music-students`, com os prefixos `audio/` e `audio-part/`. Só o professor e os alunos com acesso a uma aula publicada que usa o áudio conseguem ouvi-lo. O envio precisa do servidor: use `npm run preview:accounts` para testar.

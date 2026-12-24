@@ -1,6 +1,7 @@
 import {activityTagCatalog,bankBlockType,resolveBankBlock,saveBankActivity} from './activity-bank.mjs';
 import {updateLessonTags} from './lesson-tags.mjs';
 const wordAssetPath = /^\/api\/word-image\?id=[a-f0-9]{64}$/;
+const audioPath = /^\/api\/audio\?id=[a-f0-9]{64}$/;
 import { validMusicBlock, musicPublicationError } from './music-validation.mjs';
 import { isMusicType } from './music-types.mjs';
 import { initialCourse } from './seed.mjs';
@@ -135,7 +136,7 @@ function update(course, action, author, tags, activities) {
   if (kind === 'save') {
     const {title, blocks} = action.content ?? {};
     if (typeof title !== 'string' || !title.trim() || !Array.isArray(blocks) ||
-        !blocks.every(block => block && (['Texto','Vídeo','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca',bankBlockType].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
+        !blocks.every(block => block && (['Texto','Vídeo','Áudio','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca',bankBlockType].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
           (block.options == null || (Array.isArray(block.options) && block.options.every(option => typeof option === 'string'))))) {
       return 'Revise o título e os blocos.';
     }
@@ -146,6 +147,11 @@ function update(course, action, author, tags, activities) {
        (block.alt !== undefined && typeof block.alt !== 'string') ||
        (block.caption !== undefined && typeof block.caption !== 'string')))) {
       return 'Revise a imagem e os textos do bloco.';
+    }
+    if (blocks.some(block => block.type === 'Áudio' &&
+      ((block.body && !audioPath.test(block.body)) ||
+       (block.title !== undefined && (typeof block.title !== 'string' || block.title.length > 200))))) {
+      return 'Revise o arquivo e o título do áudio.';
     }
     if (blocks.some(block => block.type === 'Embed' && block.toolEnabled &&
       (!['module','lesson','course'].includes(block.toolScope ?? 'module') ||
@@ -169,6 +175,10 @@ function update(course, action, author, tags, activities) {
     if (isMusicType(block.type)) {
       const error = musicPublicationError(block);
       if (error) return label + ': ' + error;
+      continue;
+    }
+    if (block.type === 'Áudio') {
+      if (!audioPath.test(block.body)) return label + ': envie um arquivo MP3 ou remova o bloco.';
       continue;
     }
     if (!block.body.trim()) return label + ': preencha o conteúdo ou remova o bloco.';

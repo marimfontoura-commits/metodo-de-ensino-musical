@@ -66,7 +66,7 @@ let notice;
 const openLessons = new Set(['aula1']);
 let libraryTools = [];
 let libraryLessons = [];
-const types = ['Texto', 'Vídeo', bankBlockType, 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
+const types = ['Texto', 'Vídeo', 'Áudio', bankBlockType, 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
 
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
@@ -254,6 +254,7 @@ function renderBlock(parent, block, showToolOnly = false) {
     if (block.caption?.trim()) el('figcaption', figure, block.caption);
     return;
   }
+  if (block.type === 'Áudio') { renderAudio(parent, block); return; }
   if (block.type === 'Texto') {
     const text = el('div', parent, null, 'reading');
     if (block.bodyFormat === 'html') { text.classList.add('formatted-text'); text.append(cleanRichText(block.body)); bindGlossary(text); }
@@ -322,6 +323,113 @@ function renderBlock(parent, block, showToolOnly = false) {
     }
     return container;
   }
+}
+
+const audioPath = /^\/api\/audio\?id=[a-f0-9]{64}$/;
+const audioPartSize = 2_000_000;
+const audioLimit = 20_000_000;
+const audioUploads = new Set();
+
+function renderAudio(parent, block) {
+  const figure = el('figure', parent, null, 'audio-block');
+  if (!audioPath.test(block.body)) { el('p', figure, 'Nenhum áudio enviado.', 'muted'); return; }
+  const title = block.title?.trim();
+  if (title) el('figcaption', figure, title);
+  const audio = el('audio', figure);
+  audio.controls = true;
+  audio.preload = 'metadata';
+  audio.setAttribute('aria-label', title || 'Áudio da aula');
+  audio.src = block.body;
+  audio.onplay = () => document.querySelectorAll('audio').forEach(other => { if (other !== audio) other.pause(); });
+  audio.onerror = () => {
+    audio.hidden = true;
+    el('p', figure, 'Não foi possível carregar este áudio.');
+  };
+}
+
+async function sendAudio(url, options) {
+  const response = await fetch(url, {method:'POST', ...options});
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || 'Não foi possível enviar o áudio. Tente novamente.');
+  return data;
+}
+
+async function uploadAudio(file, onProgress) {
+  const parts = [];
+  for (let start = 0; start < file.size; start += audioPartSize) {
+    const body = file.slice(start, start + audioPartSize);
+    parts.push((await sendAudio('/api/audio?part', {headers:{'Content-Type':'application/octet-stream'}, body})).part);
+    onProgress(Math.min(1, (start + audioPartSize) / file.size));
+  }
+  return (await sendAudio('/api/audio', {headers:{'Content-Type':'application/json'}, body:JSON.stringify({parts})})).path;
+}
+
+function audioEditor(card, block) {
+  const host = el('div', card);
+  const paint = message => {
+    host.replaceChildren();
+    const ready = audioPath.test(block.body);
+    const busy = audioUploads.has(block);
+    if (ready) {
+      const preview = el('div', host);
+      renderAudio(preview, block);
+      const title = field(host, 'Título para os alunos (opcional)', block.title ?? '', value => {
+        block.title = value;
+        const caption = preview.querySelector('figcaption');
+        if (caption && value.trim()) caption.textContent = value.trim();
+        else { preview.replaceChildren(); renderAudio(preview, block); }
+      });
+      title.maxLength = 200;
+    }
+    const drop = el('label', host, null, ready ? 'audio-drop audio-drop-compact' : 'audio-drop');
+    drop.classList.toggle('is-busy', busy);
+    el('span', drop, busy ? 'Enviando…' : ready ? 'Trocar MP3' : '♪ Escolher MP3', 'audio-drop-action');
+    if (!ready && !busy) el('small', drop, 'ou arraste o arquivo até aqui · até 20 MB');
+    const input = el('input', drop);
+    input.type = 'file';
+    input.accept = '.mp3,audio/mpeg';
+    input.disabled = busy;
+    input.onchange = () => send(input.files[0]);
+    const feedback = el('p', host, message, 'audio-feedback');
+    feedback.setAttribute('role', 'alert');
+    const hasFile = event => event.dataTransfer?.types.includes('Files');
+    drop.ondragover = event => {
+      if (!hasFile(event)) return;
+      event.preventDefault();
+      drop.classList.add('is-over');
+    };
+    drop.ondragleave = () => drop.classList.remove('is-over');
+    drop.ondrop = event => {
+      if (!hasFile(event)) return;
+      event.preventDefault();
+      drop.classList.remove('is-over');
+      send(event.dataTransfer.files[0]);
+    };
+  };
+  async function send(file) {
+    if (!file || audioUploads.has(block)) return;
+    if (!/\.mp3$/i.test(file.name) && !['audio/mpeg','audio/mp3'].includes(file.type)) return paint('Escolha um arquivo MP3.');
+    if (!file.size) return paint('Este arquivo está vazio.');
+    if (file.size > audioLimit) return paint('Este MP3 passa de 20 MB. Escolha um arquivo menor.');
+    audioUploads.add(block);
+    paint();
+    const indicator = operationProgress('Enviando áudio…');
+    const bar = indicator.querySelector('progress');
+    let failure = '';
+    try {
+      block.body = await uploadAudio(file, done => { bar.value = done; });
+      if (!block.title?.trim()) block.title = file.name.replace(/\.mp3$/i, '').replace(/_+/g, ' ').trim().slice(0, 200);
+    } catch (error) {
+      failure = error.message;
+    }
+    audioUploads.delete(block);
+    indicator.remove();
+    if (host.isConnected) paint(failure);
+    else if (draft?.blocks.includes(block)) render();
+    if (!failure) announce('Áudio enviado. Salve o rascunho para registrar.');
+    else if (!host.isConnected) announce(failure, true);
+  }
+  paint();
 }
 
 function field(parent, label, value, update, multiline = false) {
@@ -1635,7 +1743,7 @@ function renderEditor(lesson, material) {
         return;
       }
       if (block.type===bankBlockType) draft.blocks[index]=newLessonBlock(select.value);
-      else if (isMusicType(block.type) || isMusicType(select.value)) draft.blocks[index] = newLessonBlock(select.value);
+      else if ([block.type, select.value].some(type => isMusicType(type) || type === 'Áudio')) draft.blocks[index] = newLessonBlock(select.value);
       else block.type = select.value;
       render();
     };
@@ -1664,6 +1772,8 @@ function renderEditor(lesson, material) {
       if (!libraryTools.length) el('p',card,'Cadastre um recurso em Ferramentas → Nova ferramenta.','muted');
     } else if (block.type === 'Divisor') {
       el('hr', card, null, 'content-divider');
+    } else if (block.type === 'Áudio') {
+      audioEditor(card, block);
     } else if (block.type === 'Texto') {
       richTextEditor(card, block);
     } else if (block.type === 'Imagem') {
@@ -1798,6 +1908,7 @@ function renderEditor(lesson, material) {
   button(versionActions, 'Salvar rascunho', async () => {
     const pendingTitle = main.querySelector('.material-title-input');
     if (pendingTitle) { pendingTitle.focus(); return announce('Confirme ou cancele a edição do título antes de salvar.'); }
+    if (draft.blocks.some(block => audioUploads.has(block))) return announce('Aguarde o envio do áudio terminar para salvar.');
     if (!changeNote.trim()) { description.focus(); return announce('Descreva o que mudou.'); }
     const blocks = draft.blocks.map(block => block.type === 'Embed'
       ? {...block,body:embedUrl(block.body)?.href ?? block.body} : block);
@@ -2946,6 +3057,8 @@ function readingEstimate(material) {
       text = [question?.prompt, ...(question?.options ?? []).map(option => option.text)].filter(Boolean).join(' ');
     } else if (block.type === 'Imagem') {
       text = block.caption ?? '';
+    } else if (block.type === 'Áudio') {
+      text = block.title ?? '';
     }
     words += (text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu) ?? []).length;
   }
@@ -2972,7 +3085,7 @@ function blockSummary(block) {
   const prompt = block.music?.[0]?.content?.prompt;
   if (typeof prompt === 'string' && prompt.trim()) return prompt.trim().slice(0,80);
   if (block.type===bankBlockType) return block.activityTitle || 'Atividade';
-  const text = node.textContent || (block.type === 'Imagem' ? block.alt || block.caption : block.type === 'Embed' ? block.toolName : (['Texto','Atividade','Vídeo'].includes(block.type) ? block.body : ''));
+  const text = node.textContent || (block.type === 'Imagem' ? block.alt || block.caption : block.type === 'Áudio' ? block.title : block.type === 'Embed' ? block.toolName : (['Texto','Atividade','Vídeo'].includes(block.type) ? block.body : ''));
   return (text || block.type).replace(/\s+/g,' ').trim().slice(0,80);
 }
 

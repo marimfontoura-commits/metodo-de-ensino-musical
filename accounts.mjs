@@ -1,4 +1,5 @@
 import { readWordImage, storeWordImages } from './word-assets.mjs';
+import { handleAudio } from './audio-assets.mjs';
 import { handleToolLibrary } from './tool-library.mjs';
 import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -225,6 +226,7 @@ export async function handleMusicRequest(request, {env, ip, store, course}) {
       return user ? reply({role:user.role, temporary:user.student?.temporary ?? false}) : reply({error:'Entre para continuar.'}, 401);
     }
     if (url.pathname === '/api/word-image') return await readWordImage(request, store, user, course);
+    if (url.pathname === '/api/audio') return await handleAudio(request, store, user, course);
     if (url.pathname === '/api/tools') return await handleToolLibrary(request, user, store, course);
     if (url.pathname === '/api/students') return await manageStudents(request, store, user, course);
     if (url.pathname === '/api/progress') return await progress(request, user, store, course);

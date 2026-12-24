@@ -523,3 +523,18 @@ body > header #mode:hover {
   text-underline-offset: .2em;
 }
 .media-source:hover { color: var(--accent); }
+
+.audio-block { margin:20px 0; padding:16px; border:1px solid var(--line); border-radius:var(--surface-radius); background:#eaf2e8; }
+.audio-block figcaption { margin-bottom:10px; font-weight:700; overflow-wrap:anywhere; }
+.audio-block audio { display:block; width:100%; }
+.audio-block audio[hidden] { display:none; }
+.audio-block p { margin:0; }
+.audio-drop { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; margin:12px 0; padding:28px 16px; border:2px dashed #7f9a86; border-radius:var(--surface-radius); background:#f5f9f4; text-align:center; cursor:pointer; }
+.audio-drop:hover, .audio-drop.is-over { border-color:var(--accent); background:#d9efdf; }
+.audio-drop:focus-within { outline:3px solid var(--accent); outline-offset:2px; }
+.audio-drop.is-busy { opacity:.7; cursor:progress; }
+.audio-drop input { position:absolute; width:1px; height:1px; min-height:0; padding:0; margin:0; border:0; opacity:0; pointer-events:none; }
+.audio-drop-action { font-weight:700; color:var(--accent); }
+.audio-drop-compact { display:inline-flex; min-height:var(--control-size); padding:8px 16px; border:1px solid var(--control); border-radius:var(--control-radius); background:white; }
+.audio-feedback { color:#932430; margin:8px 0; }
+.audio-feedback:empty { display:none; }
