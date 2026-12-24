@@ -2,31 +2,31 @@
   color-scheme: light;
 
   /* Color */
-  --color-background: #f4f6f8;
+  --color-background: #f5f7f3;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f8fafb;
+  --color-surface-subtle: #f8fbf7;
   --color-surface-elevated: #ffffff;
-  --color-border: #d8dee4;
-  --color-border-strong: #b8c2cc;
-  --color-text: #20262d;
-  --color-text-secondary: #5d6874;
-  --color-text-disabled: #8c969f;
-  --color-primary: #176b63;
-  --color-primary-hover: #105a53;
-  --color-primary-container: #dff3ef;
-  --color-success: #247a4d;
-  --color-success-container: #e2f4e9;
-  --color-error: #b33a3a;
-  --color-error-container: #fde9e8;
+  --color-border: #d5dfd4;
+  --color-border-strong: #64776b;
+  --color-text: #151b18;
+  --color-text-secondary: #4f6356;
+  --color-text-disabled: #66756b;
+  --color-primary: #176642;
+  --color-primary-hover: #0d4e30;
+  --color-primary-container: #d9efdf;
+  --color-success: #176642;
+  --color-success-container: #d9efdf;
+  --color-error: #932430;
+  --color-error-container: #fff0f1;
   --color-warning: #946200;
   --color-warning-container: #fff1cf;
   --color-info: #286b9e;
   --color-info-container: #e6f1f8;
-  --color-focus: #1677b8;
+  --color-focus: #176642;
   --color-scrim: rgba(24, 31, 38, 0.48);
 
   /* Typography */
-  --font-family-sans: 'IBM Plex Sans', 'Segoe UI', Tahoma, sans-serif;
+  --font-family-sans: 'DM Sans', sans-serif;
   --font-family-serif: 'IBM Plex Serif', Georgia, serif;
   --font-size-display: clamp(1.75rem, 2.6vw, 2.25rem);
   --font-size-heading-1: 1.75rem;
@@ -53,8 +53,8 @@
 
   /* Shape and elevation */
   --radius-small: 0.375rem;
-  --radius-medium: 0.625rem;
-  --radius-large: 0.875rem;
+  --radius-medium: 9px;
+  --radius-large: 16px;
   --radius-pill: 999px;
   --shadow-low: 0 1px 2px rgba(25, 33, 40, 0.08);
   --shadow-medium: 0 8px 24px rgba(25, 33, 40, 0.12);
@@ -64,9 +64,9 @@
   --motion-fast: 120ms;
   --motion-standard: 180ms;
   --motion-easing: cubic-bezier(0.2, 0, 0, 1);
-  --control-height: 40px;
-  --control-height-compact: 34px;
-  --focus-ring: 0 0 0 3px rgba(22, 119, 184, 0.28);
+  --control-height: 44px;
+  --control-height-compact: 40px;
+  --focus-ring: 0 0 0 3px #2b9b6060;
 
   /* Compatibility aliases used by the current shell */
   --bg: var(--color-background);
@@ -76,6 +76,13 @@
   --ink: var(--color-text);
   --muted: var(--color-text-secondary);
   --accent: var(--color-primary);
+  --tint: #eaf2e8;
+  --control: var(--color-border-strong);
+  --control-size: var(--control-height);
+  --control-radius: var(--radius-medium);
+  --surface-radius: var(--radius-large);
+  --action-gap: var(--space-2);
+  --header-height: 80px;
   --accent-strong: var(--color-primary-hover);
   --reader-max-width: 1000px;
 }

@@ -26,7 +26,7 @@ export function ImageBlockMedia({ block, previewSrc, emptyMessage }: ImageBlockM
   }
 
   if (content.sourceType === 'local' && source.status === 'missing') {
-    return <p className="block-note">Imagem local nao encontrada.</p>
+    return <p className="block-note">Imagem local não encontrada.</p>
   }
 
   if (content.sourceType === 'local' && source.status === 'error') {

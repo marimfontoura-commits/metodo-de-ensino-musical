@@ -91,8 +91,8 @@ export function getStaffInteractiveResponseStatus(
   const required = settings.requiredMarkerCount ?? settings.expectedBeatMarkers.length
   const isComplete = settings.markerCountRule === 'minimum' ? count >= required : count === required
   const instruction = settings.markerCountRule === 'minimum'
-    ? `Marque pelo menos ${required} divisões de tempo.`
-    : `Marque exatamente ${required} divisões de tempo.`
+    ? `Marque pelo menos ${required} ${required === 1 ? 'divisão' : 'divisões'} de tempo.`
+    : `Marque exatamente ${required} ${required === 1 ? 'divisão' : 'divisões'} de tempo.`
   return { hasResponse: count > 0, isComplete, canSubmit: isComplete, message: isComplete ? undefined : instruction }
 }
 

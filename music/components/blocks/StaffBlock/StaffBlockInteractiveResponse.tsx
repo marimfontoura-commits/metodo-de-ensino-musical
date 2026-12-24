@@ -25,8 +25,8 @@ export function StaffBlockInteractiveResponse({
   const status = useMemo(() => getStaffInteractiveResponseStatus(settings, answer), [answer, settings])
   const required = settings.requiredMarkerCount ?? settings.expectedBeatMarkers.length
   const instruction = settings.markerCountRule === 'minimum'
-    ? `Marque pelo menos ${required} divisões de tempo.`
-    : `Marque exatamente ${required} divisões de tempo.`
+    ? `Marque pelo menos ${required} ${required === 1 ? 'divisão' : 'divisões'} de tempo.`
+    : `Marque exatamente ${required} ${required === 1 ? 'divisão' : 'divisões'} de tempo.`
   const controller = useMemo<InteractiveResponseController>(() => ({
     hasResponse: () => status.hasResponse,
     getStatus: () => status,

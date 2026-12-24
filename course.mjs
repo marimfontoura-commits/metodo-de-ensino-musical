@@ -20,8 +20,15 @@ function initial() {
   }));
 }
 
+// O gabarito escrito é uma anotação da professora e não vai para o navegador do aluno.
+function withoutAnswerKey(block) {
+  if (!block.activityBlock?.answerKey && !block.answerKey) return block;
+  const {answerKey, ...rest} = block;
+  return rest.activityBlock ? {...rest, activityBlock:withoutAnswerKey(rest.activityBlock)} : rest;
+}
+
 function publishedBlocks(blocks) {
-  return blocks.filter(block => block.type !== 'Texto' || block.body.trim());
+  return blocks.filter(block => block.type !== 'Texto' || block.body.trim()).map(withoutAnswerKey);
 }
 
 function view(course, editor) {

@@ -296,7 +296,7 @@ export function canBlockBeInteractiveResponse(type: BlockType): boolean {
 export function createBlockByType(type: BlockType): BookBlock {
   const definition = getBlockDefinition(type)
   if (!definition) {
-    throw new Error(`Tipo de bloco nao registrado: ${type}`)
+    throw new Error(`Tipo de bloco não registrado: ${type}`)
   }
 
   return definition.create()
@@ -433,7 +433,7 @@ export function BlockInlineEditRenderer({
 }: BlockEditRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition || !definition.InlineEditComponent) {
-    return <p>Tipo de bloco nao suportado: {block.type}</p>
+    return <p>Tipo de bloco não suportado: {block.type}</p>
   }
 
   const Component = definition.InlineEditComponent
@@ -456,7 +456,7 @@ export function BlockInlineEditRenderer({
 export function BlockPropertiesRenderer({ block, onChange, allBlocks, bookTags, onChangeBookTags }: BlockEditRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition || !definition.PropertiesComponent) {
-    return <p>Tipo de bloco nao suportado: {block.type}</p>
+    return <p>Tipo de bloco não suportado: {block.type}</p>
   }
 
   const Component = definition.PropertiesComponent
@@ -481,7 +481,7 @@ interface BlockViewRendererProps {
 export function BlockViewRenderer({ block, allBlocks, bookTags }: BlockViewRendererProps) {
   const definition = getBlockDefinition(block.type)
   if (!definition) {
-    return <p>Tipo de bloco nao suportado: {block.type}</p>
+    return <p>Tipo de bloco não suportado: {block.type}</p>
   }
 
   const Component = definition.ViewComponent

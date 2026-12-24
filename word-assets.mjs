@@ -16,11 +16,16 @@ async function saveWordImage(source, store) {
 
 export async function storeWordImages(action, store) {
   for (const material of action.materials ?? []) {
-    for (const block of material.blocks ?? []) {
-      if (block.type !== 'Imagem') continue;
-      const path = await saveWordImage(block.body, store);
-      if (path) block.body = path;
-    }
+    await storeBlockImages(material.blocks, store);
+  }
+}
+
+// Tira as imagens embutidas do JSON da trilha, que é lido inteiro a cada acesso.
+export async function storeBlockImages(blocks, store) {
+  for (const block of blocks ?? []) {
+    if (block?.type !== 'Imagem') continue;
+    const path = await saveWordImage(block.body, store);
+    if (path) block.body = path;
   }
 }
 
@@ -45,6 +50,6 @@ export async function readWordImage(request, store, user, course) {
   const asset = (await store.read('word-image/' + id))?.data;
   if (!asset) return new Response(null,{status:404});
   return new Response(Buffer.from(asset.base64,'base64'),{headers:{
-    'Content-Type':asset.type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
+    'Content-Type':asset.type,'Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff'
   }});
 }

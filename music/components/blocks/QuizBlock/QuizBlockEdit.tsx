@@ -319,7 +319,7 @@ export function QuizBlockEdit({
           Adicionar alternativa
         </button>
       </div>
-      <p className="field-help">No modo Editar, radios sao apenas representativos.</p>
+      <p className="field-help">Defina a alternativa correta em Configurações do bloco.</p>
       </> : null}
 
       {content.questionType === 'open-response' ? (

@@ -1,4 +1,4 @@
-import { readWordImage, storeWordImages } from './word-assets.mjs';
+import { readWordImage, storeBlockImages, storeWordImages } from './word-assets.mjs';
 import { handleAudio } from './audio-assets.mjs';
 import { handleToolLibrary } from './tool-library.mjs';
 import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
@@ -234,6 +234,11 @@ export async function handleMusicRequest(request, {env, ip, store, course}) {
       if (user?.student?.temporary) return reply({error:'Troque a senha temporária para acessar a trilha.'}, 403);
       if (request.method === 'POST' && user?.role === 'dev') {
         const input = await request.clone().json().catch(()=>null);
+        if (input?.kind === 'save' && Array.isArray(input.content?.blocks) &&
+            input.content.blocks.some(block => block?.type === 'Imagem' && String(block.body).startsWith('data:'))) {
+          await storeBlockImages(input.content.blocks, store);
+          return await course(new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(input)}),user);
+        }
         if (input?.kind === 'import-word' && Array.isArray(input.materials) && input.materials.length <= 50 &&
             new TextEncoder().encode(JSON.stringify(input.materials)).byteLength <= 4_000_000 &&
             input.materials.every(item => Array.isArray(item?.blocks) && item.blocks.every(block => block && typeof block === 'object'))) {

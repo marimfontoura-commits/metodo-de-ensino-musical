@@ -5,3 +5,13 @@ functions = "functions"
 
 [build.environment]
 NODE_VERSION = "22"
+
+[[headers]]
+for = "/*"
+  [headers.values]
+  Content-Security-Policy = "frame-ancestors 'none'; object-src 'none'"
+  X-Frame-Options = "DENY"
+  X-Content-Type-Options = "nosniff"
+  Referrer-Policy = "strict-origin-when-cross-origin"
+  Permissions-Policy = "camera=(), geolocation=()"
+  Strict-Transport-Security = "max-age=31536000"

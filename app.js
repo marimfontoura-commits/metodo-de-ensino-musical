@@ -2,7 +2,7 @@ import {chordTypes, representations, chordQualities, chordNotes, noteNumber, eva
 import {normalizeLessonSearch,searchEditorLessons} from './lesson-tags.mjs';
 import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
-import { isMusicType, mountMusic, newLessonBlock, drawChordStaff, mountChordKeyboard, playChord } from './music.js';
+import { isMusicType } from './music-types.mjs';
 const nav = document.querySelector('#nav');
 const main = document.querySelector('#main');
 const mode = document.querySelector('#mode');
@@ -67,6 +67,40 @@ const openLessons = new Set(['aula1']);
 let libraryTools = [];
 let libraryLessons = [];
 const types = ['Texto', 'Vídeo', 'Áudio', bankBlockType, 'Embed', 'Imagem', 'Divisor', 'Ferramenta da biblioteca', 'Piano', 'Pauta musical', 'Questão musical'];
+
+// Notação e teclado somam mais de 500 KB. O módulo carrega na primeira página que precisa dele.
+let music = null;
+let musicRequest = null;
+function loadMusic() {
+  musicRequest ??= import('./music.js').then(module => music = module)
+    .catch(error => { musicRequest = null; throw error; });
+  return musicRequest;
+}
+
+function withMusic(host, draw) {
+  if (music) { draw(music); return; }
+  host.classList.add('music-loading');
+  loadMusic().then(module => {
+    host.classList.remove('music-loading');
+    if (host.isConnected) draw(module);
+  }).catch(() => {
+    host.classList.remove('music-loading');
+    host.textContent = 'Não foi possível carregar o recurso musical. Atualize a página.';
+  });
+}
+
+function mountMusic(host, block, editable) {
+  host.classList.add('music-block');
+  withMusic(host, module => module.mountMusic(host, block, editable));
+}
+
+async function newLessonBlock(type) {
+  if (!isMusicType(type)) return {type, body:''};
+  try { return (await loadMusic()).newLessonBlock(type); }
+  catch { announce('Não foi possível carregar o recurso musical. Tente novamente.', true); return null; }
+}
+
+const plural = (total, one, many) => total + ' ' + (total === 1 ? one : many);
 
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
@@ -249,7 +283,7 @@ function renderBlock(parent, block, showToolOnly = false) {
     img.loading = 'lazy';
     img.onerror = () => {
       img.hidden = true;
-      el('p', figure, 'Não foi possível carregar esta imagem.');
+      img.after(el('p', figure, 'Não foi possível carregar esta imagem.'));
     };
     if (block.caption?.trim()) el('figcaption', figure, block.caption);
     return;
@@ -364,6 +398,48 @@ async function uploadAudio(file, onProgress) {
   return (await sendAudio('/api/audio', {headers:{'Content-Type':'application/json'}, body:JSON.stringify({parts})})).path;
 }
 
+function filePicker(parent, {action, hint, accept, compact = false, busy = false}) {
+  const drop = el('label', parent, null, compact ? 'file-drop file-drop-compact' : 'file-drop');
+  drop.classList.toggle('is-busy', busy);
+  el('span', drop, action, 'file-drop-action');
+  const note = el('small', drop, hint, 'file-drop-name');
+  note.hidden = !hint;
+  const input = el('input', drop);
+  input.type = 'file';
+  input.accept = accept;
+  input.disabled = busy;
+  input.addEventListener('change', () => {
+    if (!input.files[0]) return;
+    note.textContent = input.files[0].name;
+    note.hidden = false;
+  });
+  const hasFile = event => !input.disabled && event.dataTransfer?.types.includes('Files');
+  drop.ondragover = event => {
+    if (!hasFile(event)) return;
+    event.preventDefault();
+    drop.classList.add('is-over');
+  };
+  drop.ondragleave = () => drop.classList.remove('is-over');
+  drop.ondrop = event => {
+    if (!hasFile(event)) return;
+    event.preventDefault();
+    drop.classList.remove('is-over');
+    input.files = event.dataTransfer.files;
+    input.dispatchEvent(new Event('change'));
+  };
+  return input;
+}
+
+// A imagem vai para o armazenamento e o bloco guarda só o endereço. Sem servidor, ela segue no próprio bloco.
+async function storeImage(source) {
+  try {
+    const response = await fetch('/api/word-image', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source})
+    });
+    return response.ok ? (await response.json()).path : source;
+  } catch { return source; }
+}
+
 function audioEditor(card, block) {
   const host = el('div', card);
   const paint = message => {
@@ -381,30 +457,13 @@ function audioEditor(card, block) {
       });
       title.maxLength = 200;
     }
-    const drop = el('label', host, null, ready ? 'audio-drop audio-drop-compact' : 'audio-drop');
-    drop.classList.toggle('is-busy', busy);
-    el('span', drop, busy ? 'Enviando…' : ready ? 'Trocar MP3' : '♪ Escolher MP3', 'audio-drop-action');
-    if (!ready && !busy) el('small', drop, 'ou arraste o arquivo até aqui · até 20 MB');
-    const input = el('input', drop);
-    input.type = 'file';
-    input.accept = '.mp3,audio/mpeg';
-    input.disabled = busy;
+    const input = filePicker(host, {
+      action:busy ? 'Enviando…' : ready ? 'Trocar MP3' : '♪ Escolher MP3',
+      hint:ready || busy ? '' : 'ou arraste o arquivo até aqui · até 20 MB',
+      accept:'.mp3,audio/mpeg', compact:ready, busy
+    });
     input.onchange = () => send(input.files[0]);
-    const feedback = el('p', host, message, 'audio-feedback');
-    feedback.setAttribute('role', 'alert');
-    const hasFile = event => event.dataTransfer?.types.includes('Files');
-    drop.ondragover = event => {
-      if (!hasFile(event)) return;
-      event.preventDefault();
-      drop.classList.add('is-over');
-    };
-    drop.ondragleave = () => drop.classList.remove('is-over');
-    drop.ondrop = event => {
-      if (!hasFile(event)) return;
-      event.preventDefault();
-      drop.classList.remove('is-over');
-      send(event.dataTransfer.files[0]);
-    };
+    el('p', host, message, 'file-feedback').setAttribute('role', 'alert');
   };
   async function send(file) {
     if (!file || audioUploads.has(block)) return;
@@ -640,7 +699,7 @@ bankButton.onclick = () => {
 
 function startActivity(entry) {
   activityDraft = entry ? {...structuredClone(entry.pending ?? entry),id:entry.id,base:entry.number}
-    : {id:crypto.randomUUID(),base:0,title:'',tags:[],block:{...newLessonBlock('Atividade'),correct:0}};
+    : {id:crypto.randomUUID(),base:0,title:'',tags:[],block:{type:'Atividade',body:'',correct:0}};
   activityBaseline=JSON.stringify(activityDraft);
   if (bankOpen) {render();window.scrollTo(0,0);main.querySelector('h1')?.focus();}
 }
@@ -807,14 +866,16 @@ function activityFields(parent, current, onTypeChange) {
   const type=el('select',el('label',parent,'Tipo de atividade'));
   for (const [value,label] of Object.entries(activityLabels)) el('option',type,label).value=value;
   type.value=current.block.type;
-  type.onchange=()=>{
+  type.onchange=async()=>{
     if ((current.block.body || current.block.music) && !window.confirm('Trocar o tipo e limpar o conteúdo deste exercício?')) {
       type.value=current.block.type;
       return;
     }
-    current.block=chordTypes.includes(type.value)
+    const next=chordTypes.includes(type.value)
       ? {type:type.value,body:'',prompt:'keyboard',responses:['symbol'],match:'pitch',criteria:{bass:false,closed:false,symbolBass:false},audio:true,items:[newChordItem()]}
-      : newLessonBlock(type.value);
+      : await newLessonBlock(type.value);
+    if (!next) { type.value=current.block.type; return; }
+    current.block=next;
     current.confirmed=false;
     if (type.value==='Atividade') current.block.correct=0;
     onTypeChange();
@@ -1073,8 +1134,8 @@ function chordKeyboardInput(parent,label,initial,audio,onChange) {
     return ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][(number+120)%12]+Math.floor(number/12);
   });
   const host=el('div',group,null,'piano-block chord-keyboard');
-  mountChordKeyboard(host,'C'+(notes.length?notes[0].at(-1):4),[],audio,
-    selected=>onChange(selected.join(' ')),[...new Set(notes)]);
+  withMusic(host,module=>module.mountChordKeyboard(host,'C'+(notes.length?notes[0].at(-1):4),[],audio,
+    selected=>onChange(selected.join(' ')),[...new Set(notes)]));
 }
 
 function chordKeyboardStart(notes) {
@@ -1103,7 +1164,7 @@ function chordStaffInput(parent,label,onChange,initial='') {
   let placement;
   const position=note=>Number(note.at(-1))*7+steps.indexOf(note[0]);
   function update(notify=false) {
-    placement=drawChordStaff(staff,[...notes].sort((a,b)=>position(a)-position(b)));
+    withMusic(staff,module=>{placement=module.drawChordStaff(staff,[...notes].sort((a,b)=>position(a)-position(b)));});
     staff.setAttribute('aria-label',notes.length?'Pauta com '+notes.join(', '):'Pauta vazia');
     chips.replaceChildren();
     for (const note of notes) button(chips,note+' ×',()=>{
@@ -1156,13 +1217,13 @@ function renderChordActivity(parent,block) {
       const staff=el('div',section,null,'chord-staff');
       staff.setAttribute('role','img');
       staff.setAttribute('aria-label',notes.length?'Pauta com as notas '+notes.join(', '):'Pauta do acorde');
-      drawChordStaff(staff,notes);
+      withMusic(staff,module=>module.drawChordStaff(staff,notes));
     } else {
       const keyboard=el('div',section,null,'piano-block chord-keyboard');
-      mountChordKeyboard(keyboard,chordKeyboardStart(notes),notes.map(noteNumber),block.audio);
+      withMusic(keyboard,module=>module.mountChordKeyboard(keyboard,chordKeyboardStart(notes),notes.map(noteNumber),block.audio));
     }
     if (block.prompt!=='symbol' && block.audio && notes.length) {
-      button(section,'Ouvir acorde',()=>playChord(notes.map(noteNumber)));
+      button(section,'Ouvir acorde',()=>loadMusic().then(module=>module.playChord(notes.map(noteNumber))).catch(()=>announce('Não foi possível tocar o acorde. Tente novamente.',true)));
     }
     const answers={};
     const fields={};
@@ -1409,7 +1470,7 @@ function renderEditorOverview() {
       button(options,'Gerenciar tags',()=>{menu.open=false;openLessonTags(lesson);});
       renderLessonTagBadges(card,lesson);
       const published = lesson.materials.filter(item => item.published).length;
-      el('p', card, published + ' publicados · ' + (lesson.materials.length - published) + ' rascunhos', 'muted');
+      el('p', card, plural(published, 'publicado', 'publicados') + ' · ' + plural(lesson.materials.length - published, 'rascunho', 'rascunhos'), 'muted');
       const entry = button(card, 'Editar aula →', () => openEditorLesson(lesson.id), 'primary');
       entry.setAttribute('aria-label', 'Editar aula — ' + lesson.title);
     }
@@ -1449,10 +1510,7 @@ function openWordImport(lesson) {
   el('p', dialog, 'Cada Título 1 do Word inicia um material. Se não houver Título 1, usamos Título 2. Sem esses títulos, o conteúdo vira um único material.');
   el('p', dialog, 'Imagens de até 5 MB podem ser reduzidas para salvar. GIFs animados devem ter cerca de 1 MB.', 'muted');
   el('p', dialog, 'As imagens entram como decorativas. Você pode adicionar uma legenda no editor.', 'muted');
-  const label = el('label', dialog, 'Arquivo Word (.docx, até 25 MB)');
-  const fileInput = el('input', label);
-  fileInput.type = 'file';
-  fileInput.accept = '.docx';
+  const fileInput = filePicker(dialog, {action:'Escolher arquivo Word', hint:'ou arraste o .docx até aqui · até 25 MB', accept:'.docx'});
   const status = el('p', dialog, null, 'dialog-status');
   status.setAttribute('role', 'status');
   const preview = el('div', dialog, null, 'word-import-preview');
@@ -1736,15 +1794,18 @@ function renderEditor(lesson, material) {
     const select = el('select', label);
     [...new Set([...types, block.type])].forEach(type => { el('option',select,type===bankBlockType?'Atividade':type=== 'Atividade'?'Atividade existente':type).value=type; });
     select.value = block.type;
-    select.onchange = () => {
+    select.onchange = async () => {
       if (select.value===bankBlockType) {
         select.value=block.type;
         chooseBankActivity(reference=>{draft.blocks[index]=reference;render();focusBlock(index);});
         return;
       }
-      if (block.type===bankBlockType) draft.blocks[index]=newLessonBlock(select.value);
-      else if ([block.type, select.value].some(type => isMusicType(type) || type === 'Áudio')) draft.blocks[index] = newLessonBlock(select.value);
-      else block.type = select.value;
+      if ([block.type, select.value].some(type => type === bankBlockType || type === 'Áudio' || isMusicType(type))) {
+        const next = await newLessonBlock(select.value);
+        const position = draft?.blocks.indexOf(block) ?? -1;
+        if (!next || position < 0) { select.value = block.type; return; }
+        draft.blocks[position] = next;
+      } else block.type = select.value;
       render();
     };
     if (block.type===bankBlockType) {
@@ -1779,14 +1840,13 @@ function renderEditor(lesson, material) {
     } else if (block.type === 'Imagem') {
       const preview = el('div', card);
       const refresh = () => { preview.replaceChildren(); renderBlock(preview, block); };
-      const link = field(card, 'Link da imagem (HTTPS)', block.body.startsWith('data:') ? '' : block.body, value => {
+      const link = field(card, 'Link da imagem (HTTPS)', safeUrl(block.body) ? block.body : '', value => {
         block.body = value;
         refresh();
       });
-      const label = el('label', card, 'Ou carregar imagem');
-      const upload = el('input', label);
-      upload.type = 'file';
-      upload.accept = 'image/png,image/jpeg,image/webp,image/gif';
+      const upload = filePicker(card, {
+        action:'Escolher imagem', hint:'ou arraste o arquivo até aqui · até 1 MB', accept:'image/png,image/jpeg,image/webp,image/gif'
+      });
       upload.onchange = async () => {
         const file = upload.files[0];
         if (!file) return;
@@ -1810,13 +1870,12 @@ function renderEditor(lesson, material) {
             img.onerror = reject;
             img.src = source;
           });
-          block.body = source;
+          block.body = await storeImage(source);
           link.value = '';
           refresh();
         } catch { announce('Não foi possível ler a imagem.'); }
         finally { indicator.remove(); upload.disabled = false; upload.value = ''; }
       };
-      el('small', card, 'PNG, JPEG, WebP ou GIF, até 1 MB. A imagem mantém sua proporção.');
       imageDescriptionFields(card, block, refresh);
       field(card, 'Legenda (opcional)', block.caption ?? '', value => { block.caption = value; });
       refresh();
@@ -1855,10 +1914,7 @@ function renderEditor(lesson, material) {
         only.onchange = () => { block.toolOnly = only.checked; };
       }
       input.placeholder = 'Cole o código HTML ou o link de incorporação';
-      const uploadLabel = el('label', card, 'Ou carregar arquivo HTML');
-      const upload = el('input', uploadLabel);
-      upload.type = 'file';
-      upload.accept = '.html,.htm,text/html';
+      const upload = filePicker(card, {action:'Escolher arquivo HTML', hint:'ou arraste o arquivo até aqui', accept:'.html,.htm,text/html'});
       upload.onchange = async () => {
         const file = upload.files[0];
         if (!file) return;
@@ -2320,6 +2376,8 @@ Promise.all([requestCourse(), loadProgress, requestToolLibrary().catch(() => {})
   course = editing ? editorCourse : liveCourse;
   if (!editing) readRoute();
   render();
+  // Com a primeira tela pronta, adianta o módulo musical para as próximas.
+  (window.requestIdleCallback ?? (run => setTimeout(run, 1500)))(() => loadMusic().catch(() => {}));
   if (studentAccount) {
     const progressButton = document.querySelector('#my-progress');
     progressButton.hidden = false;
@@ -2939,7 +2997,7 @@ function chooseBlockType(index) {
       dialog.close();
       const insert=block=>{draft.blocks.splice(index,0,block);render();focusBlock(index);};
       if (type===bankBlockType) chooseBankActivity(insert);
-      else insert(newLessonBlock(type));
+      else newLessonBlock(type).then(block => { if (block && draft) insert(block); });
     });
   }
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
