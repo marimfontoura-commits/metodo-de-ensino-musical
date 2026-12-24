@@ -27,3 +27,5 @@ Os materiais continuam no Netlify Blobs, no namespace `music-course`. As contas 
 O bloco **Áudio** recebe um MP3 de até 20 MB. O arquivo é enviado em partes e fica no Netlify Blobs, no namespace `music-students`, com os prefixos `audio/` e `audio-part/`. Só o professor e os alunos com acesso a uma aula publicada que usa o áudio conseguem ouvi-lo. O envio precisa do servidor: use `npm run preview:accounts` para testar.
 
 As cores, medidas e raios do site e dos blocos musicais ficam em `music/styles/tokens.css`. O módulo musical (`music.js`) carrega só quando uma página usa notação ou teclado. As imagens enviadas no editor ficam no armazenamento, com o prefixo `word-image/`.
+
+Títulos de materiais e títulos H1, H2 e H3 dos textos podem ter um ícone. A lista fica em `title-icons.mjs`, e o valor é salvo como `nome:cor`.

@@ -1,3 +1,4 @@
+import { readTitleIcon } from './title-icons.mjs';
 import {activityTagCatalog,bankBlockType,resolveBankBlock,saveBankActivity} from './activity-bank.mjs';
 import {updateLessonTags} from './lesson-tags.mjs';
 const wordAssetPath = /^\/api\/word-image\?id=[a-f0-9]{64}$/;
@@ -141,7 +142,8 @@ function update(course, action, author, tags, activities) {
     return;
   }
   if (kind === 'save') {
-    const {title, blocks} = action.content ?? {};
+    const {title, icon, blocks} = action.content ?? {};
+    if (icon && !readTitleIcon(icon)) return 'Escolha um ícone da lista.';
     if (typeof title !== 'string' || !title.trim() || !Array.isArray(blocks) ||
         !blocks.every(block => block && (['Texto','Vídeo','Áudio','Atividade','Embed','Imagem','Divisor','Ferramenta da biblioteca',bankBlockType].includes(block.type) || (isMusicType(block.type) && validMusicBlock(block))) && typeof block.body === 'string' &&
           (block.options == null || (Array.isArray(block.options) && block.options.every(option => typeof option === 'string'))))) {
@@ -169,7 +171,7 @@ function update(course, action, author, tags, activities) {
     const snapshots = blocks.map(block => block.type === bankBlockType ? resolveBankBlock(activities,block) : block);
     if (snapshots.some(block => !block)) return 'Selecione uma versão válida da atividade no banco.';
     item.versionCursor = cursor + 1;
-    item.versions.push(version({title:title.trim(),blocks:snapshots}, item.versionCursor, action.description.trim(), author));
+    item.versions.push(version({title:title.trim(),...(icon ? {icon} : {}),blocks:snapshots}, item.versionCursor, action.description.trim(), author));
     return;
   }
   if (kind !== 'publish') return 'Operação inválida.';

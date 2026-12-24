@@ -3,6 +3,7 @@ import {normalizeLessonSearch,searchEditorLessons} from './lesson-tags.mjs';
 import { organizeWord, moveWordCut, wordMaterials } from './word-organizer.mjs';
 import { showDismissibleDialog } from './dialogs.mjs';
 import { isMusicType } from './music-types.mjs';
+import { readTitleIcon, titleIcons } from './title-icons.mjs';
 const nav = document.querySelector('#nav');
 const main = document.querySelector('#main');
 const mode = document.querySelector('#mode');
@@ -1740,7 +1741,7 @@ function showVersion(entry, restore, conflict = false) {
   const dialog = el('dialog', document.body);
   dialog.className = 'material-preview';
   dialog.setAttribute('aria-label', conflict ? 'Conflito de edição' : 'Versão do material');
-  el('h2', dialog, 'Versão ' + entry.number + ' · ' + entry.content.title);
+  setTitleIcon(el('h2', dialog, 'Versão ' + entry.number + ' · ' + entry.content.title), entry.content.icon);
   el('p', dialog, entry.author + ' · ' + new Date(entry.date).toLocaleString('pt-BR'));
   el('p', dialog, entry.description);
   if (conflict) el('p', dialog, 'Seu texto continua no editor. Confira abaixo o que foi salvo antes de decidir como seguir.');
@@ -1968,7 +1969,7 @@ function renderEditor(lesson, material) {
     if (!changeNote.trim()) { description.focus(); return announce('Descreva o que mudou.'); }
     const blocks = draft.blocks.map(block => block.type === 'Embed'
       ? {...block,body:embedUrl(block.body)?.href ?? block.body} : block);
-    const content = {title:draft.title,blocks};
+    const content = {title:draft.title,icon:draft.icon ?? '',blocks};
     if (await commit({...target,kind:'save',base:draftBase,cursor:draftCursor,content,description:changeNote}, 'Rascunho salvo. Publique a versão quando estiver pronta.')) {
       draft = null;
       render();
@@ -1997,6 +1998,7 @@ function renderEditor(lesson, material) {
     renderVersionMenu(header, lesson, material, entry);
     button(row, 'Ver v' + entry.number, () => showVersion(entry, () => {
       draft.title = entry.content.title;
+      draft.icon = entry.content.icon ?? '';
       draft.blocks = structuredClone(entry.content.blocks);
       changeNote = 'Restauração da versão ' + entry.number + '.';
       render();
@@ -2147,7 +2149,7 @@ function renderStudentLesson(lesson) {
   for (const item of materials) {
     const row = el('li', list, null, 'card lesson-module-row');
     const info = el('div', row);
-    el('strong', info, item.title);
+    setTitleIcon(el('strong', info, item.title), item.icon);
     el('div', info, completed.includes(item.id) ? '✓ Concluído' : 'A fazer', 'muted');
     button(row, 'Abrir módulo →', () => navigate(item.id));
   }
@@ -2253,7 +2255,7 @@ function render() {
     lesson.materials.forEach(item => {
       const row = el('li', list, null, 'card lesson-module-row');
       const description = el('div', row);
-      el('strong', description, item.title);
+      setTitleIcon(el('strong', description, item.title), item.icon);
       el('div', description, item.published ? 'Publicado' : 'Rascunho', 'muted');
       const open = button(row, 'Editar módulo →', () => navigate(item.id));
       open.setAttribute('aria-label', 'Editar módulo: ' + item.title);
@@ -2267,7 +2269,7 @@ function render() {
   if (!activeMaterial) { el('h1', main, 'Nenhum material publicado'); return; }
   button(back, '← Visão geral da aula', () => openStudentLesson(activeLesson.id), 'back sidebar-lesson-back');
   el('div', main, 'Aula ' + (course.indexOf(activeLesson) + 1) + ' / ' + activeLesson.title, 'eyebrow');
-  el('h1', main, activeMaterial.title).tabIndex = -1;
+  setTitleIcon(el('h1', main, activeMaterial.title), activeMaterial.icon).tabIndex = -1;
   showReadingEstimate(main, activeMaterial);
   activeMaterial.blocks.forEach(block => renderBlock(main, block));
   if (document.body.dataset.role !== 'dev') {
@@ -2417,6 +2419,7 @@ function cleanRichText(html) {
       output.setAttribute('role', 'button');
       output.setAttribute('aria-label', node.textContent + ' — ver definição');
     }
+    if (['H1','H2','H3'].includes(node.tagName) && node.hasAttribute('data-icon')) setTitleIcon(output, node.getAttribute('data-icon'));
     if (node.tagName === 'A') {
       try {
         const url = new URL(node.getAttribute('href'));
@@ -2452,6 +2455,11 @@ function richTextEditor(parent, block) {
     block.bodyFormat = 'html';
   };
   editor.oninput = sync;
+  const currentHeading = () => {
+    const node = window.getSelection()?.anchorNode;
+    if (!node || !editor.contains(node)) return null;
+    return (node.nodeType === 1 ? node : node.parentElement).closest('h1,h2,h3');
+  };
   for (const [label,command,value] of [
     ['Texto','formatBlock','p'],['H1','formatBlock','h1'],['H2','formatBlock','h2'],
     ['H3','formatBlock','h3'],['Negrito','bold'],['Itálico','italic'],
@@ -2461,13 +2469,32 @@ function richTextEditor(parent, block) {
   ]) {
     const control = button(toolbar,label,()=>{
       editor.focus();
+      // Trocar H2 por H3 recria o elemento. O ícone acompanha o título.
+      const icon = command === 'formatBlock' ? currentHeading()?.getAttribute('data-icon') : null;
       document.execCommand(command,false,value);
+      const heading = icon && currentHeading();
+      if (heading) setTitleIcon(heading, icon);
       sync();
     });
     control.dataset.command = command;
     if (value) control.dataset.value = value;
     control.onmousedown = event => event.preventDefault();
   }
+  const icon = button(toolbar,'Ícone do título',()=>{
+    const heading = currentHeading();
+    if (!heading || !editor.contains(heading)) {
+      editor.focus();
+      announce('Clique em um título (H1, H2 ou H3) para colocar o ícone.');
+      return;
+    }
+    pickTitleIcon(heading.getAttribute('data-icon'), value => { setTitleIcon(heading, value); sync(); }, () => {
+      editor.focus();
+      window.getSelection().selectAllChildren(heading);
+      window.getSelection().collapseToEnd();
+    });
+  });
+  icon.onmousedown = event => event.preventDefault();
+  toolbar.insertBefore(icon, toolbar.children[4]);
   const link = button(toolbar,'Adicionar link',()=>{
     const selection = window.getSelection();
     if (!selection.rangeCount || !editor.contains(selection.anchorNode)) {
@@ -2617,49 +2644,89 @@ function toolBadge(parent,block) {
   badge.setAttribute('aria-hidden','true');
   return badge;
 }
+// Seletor de ícone e cor usado pelas ferramentas e pelos títulos.
+function openIconPicker({title, icons, icon, color, allowNone = false, onApply, onClose}) {
+  const dialog = el('dialog',document.body,null,'material-preview tool-icon-picker');
+  dialog.setAttribute('aria-label',title);
+  el('h2',dialog,title);
+  const group = crypto.randomUUID();
+  const iconSet = el('fieldset',dialog,null,'tool-icon-options');
+  el('legend',iconSet,'Escolha um ícone');
+  const addIcon = (key,symbol,label) => {
+    const choice = el('label',iconSet,null,'tool-icon-choice');
+    const radio = el('input',choice);
+    radio.type = 'radio'; radio.name = group; radio.value = key; radio.checked = key === icon;
+    radio.setAttribute('aria-label',label);
+    choice.title = label;
+    el('span',choice,symbol).setAttribute('aria-hidden','true');
+    radio.onchange = () => { icon = key; colorSet.hidden = !icon; };
+    return choice;
+  };
+  if (allowNone) addIcon('','Só texto','Só texto').classList.add('tool-icon-none');
+  for (const [key,[symbol,label]] of Object.entries(icons)) addIcon(key,symbol,label);
+  const colorSet = el('fieldset',dialog,null,'tool-color-options');
+  el('legend',colorSet,'Cor do fundo');
+  colorSet.hidden = !icon;
+  for (const [key,value] of Object.entries(toolColors)) {
+    const choice = el('label',colorSet,null,'tool-color-choice');
+    const radio = el('input',choice);
+    radio.type = 'radio'; radio.name = group + '-color'; radio.checked = key === color;
+    radio.setAttribute('aria-label',toolColorLabels[key]);
+    const swatch = el('span',choice);
+    swatch.style.background = value;
+    swatch.setAttribute('aria-hidden','true');
+    radio.onchange = () => { color = key; };
+  }
+  const actions = el('div',dialog,null,'actions');
+  button(actions,'Cancelar',()=>dialog.close());
+  button(actions,'Aplicar ícone',()=>{ onApply(icon,color); dialog.close(); },'primary');
+  dialog.addEventListener('close',()=>{ dialog.remove(); onClose?.(); },{once:true});
+  showDismissibleDialog(dialog);
+}
+
 function renderToolIdentityPicker(parent,block) {
   const row = el('div',parent,null,'tool-identity-picker');
-  const trigger = button(row,'',() => {
-    const dialog = el('dialog',document.body,null,'material-preview tool-icon-picker');
-    dialog.setAttribute('aria-label','Personalizar ícone da ferramenta');
-    el('h2',dialog,'Ícone da ferramenta');
-    let icon = block.toolIcon || 'puzzle';
-    let color = block.toolColor || 'green';
-    const icons = el('fieldset',dialog,null,'tool-icon-options');
-    el('legend',icons,'Escolha um ícone');
-    const group = crypto.randomUUID();
-    for (const [key,[symbol,label]] of Object.entries(toolIcons)) {
-      const choice = el('label',icons,null,'tool-icon-choice');
-      const radio = el('input',choice);
-      radio.type = 'radio'; radio.name=group;radio.value=key;radio.checked=key===icon;
-      radio.setAttribute('aria-label',label);
-      el('span',choice,symbol).setAttribute('aria-hidden','true');
-      radio.onchange=()=>{icon=key;};
-    }
-    const colors = el('fieldset',dialog,null,'tool-color-options');
-    el('legend',colors,'Cor do fundo');
-    for (const [key,value] of Object.entries(toolColors)) {
-      const choice=el('label',colors,null,'tool-color-choice');
-      const radio=el('input',choice);radio.type='radio';radio.name=group+'-color';radio.checked=key===color;
-      radio.setAttribute('aria-label',toolColorLabels[key]);
-      const swatch=el('span',choice);swatch.style.background=value;swatch.setAttribute('aria-hidden','true');
-      radio.onchange=()=>{color=key;};
-    }
-    const actions=el('div',dialog,null,'actions');
-    button(actions,'Cancelar',()=>dialog.close());
-    button(actions,'Aplicar ícone',()=>{
+  const trigger = button(row,'',()=>openIconPicker({
+    title:'Ícone da ferramenta', icons:toolIcons,
+    icon:block.toolIcon || 'puzzle', color:block.toolColor || 'green',
+    onApply:(icon,color)=>{
       block.toolIcon=icon;block.toolColor=color;
       trigger.replaceChildren();toolBadge(trigger,block);
-      dialog.close();
-    },'primary');
-    dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();},{once:true});
-    showDismissibleDialog(dialog);
-  },'tool-icon-trigger');
+    },
+    onClose:()=>trigger.focus()
+  }),'tool-icon-trigger');
   trigger.setAttribute('aria-label','Personalizar ícone da ferramenta');
   trigger.title='Personalizar ícone da ferramenta';
   toolBadge(trigger,block);
   el('span',row,'Ícone da ferramenta · clique para personalizar','muted');
 }
+
+// O símbolo é desenhado pelo CSS (::before). Assim ele não entra no texto do título.
+function setTitleIcon(node, value) {
+  const choice = readTitleIcon(value);
+  node.toggleAttribute('data-icon', Boolean(choice));
+  for (const name of ['data-symbol','data-icon-color']) node.removeAttribute(name);
+  if (!choice) return node;
+  node.setAttribute('data-icon', value);
+  node.setAttribute('data-symbol', titleIcons[choice.icon][0]);
+  node.setAttribute('data-icon-color', choice.color);
+  return node;
+}
+
+let lastTitleColor = 'green';
+function pickTitleIcon(value, onApply, onClose) {
+  const current = readTitleIcon(value);
+  openIconPicker({
+    title:'Ícone do título', icons:titleIcons, allowNone:true,
+    icon:current?.icon ?? '', color:current?.color ?? lastTitleColor,
+    onApply:(icon,color)=>{
+      if (icon) lastTitleColor = color;
+      onApply(icon ? icon + ':' + color : '');
+    },
+    onClose
+  });
+}
+
 const toolSessions = new Map();
 
 async function requestToolLibrary(action) {
@@ -3177,6 +3244,17 @@ function openBlockOrder() {
 
 function renderMaterialTitle() {
   const row = el('div',main,null,'material-title-row');
+  const trigger = button(row,'',()=>pickTitleIcon(draft.icon, value => { draft.icon = value; paintTrigger(); }, () => trigger.focus()),'title-icon-trigger');
+  const paintTrigger = () => {
+    const choice = readTitleIcon(draft.icon);
+    trigger.textContent = choice ? titleIcons[choice.icon][0] : '+ Ícone';
+    trigger.classList.toggle('is-empty', !choice);
+    if (choice) trigger.dataset.iconColor = choice.color;
+    else delete trigger.dataset.iconColor;
+    trigger.title = choice ? 'Trocar ou remover o ícone do título' : 'Colocar um ícone antes do título';
+    trigger.setAttribute('aria-label', trigger.title);
+  };
+  paintTrigger();
   const heading = el('h1',row,draft.title || 'Material sem título');
   heading.tabIndex = -1;
   const pencil = button(row,'',startEditing,'icon-control edit-material-title');
@@ -3226,6 +3304,7 @@ function openPagePreview() {
     const material = lessons.flatMap(lesson => lesson.materials).find(item => item.id === selected);
     if (material) {
       material.title = main.querySelector('.material-title-input')?.value || draft.title;
+      material.icon = draft.icon;
       material.blocks = structuredClone(draft.blocks);
     }
   }
@@ -3239,7 +3318,7 @@ function openPagePreview() {
     el('p',content,'Prévia do rascunho · não registra progresso nem publica alterações.','muted');
     if (material) {
       el('div',content,lesson.title,'eyebrow');
-      el('h1',content,material.title);
+      setTitleIcon(el('h1',content,material.title), material.icon);
       showReadingEstimate(content,material);
       material.blocks.forEach(block => renderBlock(content,block));
       const footer = el('div',content,null,'actions preview-page-navigation');
@@ -3335,7 +3414,7 @@ function confirmVersionDeletion(lesson,material,entry) {
 
 
 function draftFingerprint() {
-  return draft ? JSON.stringify({title:draft.title, blocks:draft.blocks}) : '';
+  return draft ? JSON.stringify({title:draft.title, icon:draft.icon ?? '', blocks:draft.blocks}) : '';
 }
 
 function hasUnsavedChanges() {
@@ -3375,6 +3454,7 @@ function decorateTextToolbar(toolbar,editor) {
   toolbar.setAttribute('role','group');
   const svg = paths => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
   const icons = {
+    'Ícone do título':svg('<circle cx="12" cy="12" r="9"/><path d="M8 14c1 2 2.500 3 4 3s3-1 4-3M9 9.500v.01M15 9.500v.01"/>')+'<span>Ícone</span>',
     'Negrito':'<b aria-hidden="true">B</b>',
     'Itálico':'<i aria-hidden="true">I</i>',
     'Sublinhado':'<u aria-hidden="true">U</u>',
@@ -3399,8 +3479,8 @@ function decorateTextToolbar(toolbar,editor) {
     control.classList.add('format-control');
     if (icons[label]) control.innerHTML = icons[label];
     if (label === 'Texto') control.textContent = '¶';
-    if (label === 'Glossário') control.classList.add('format-glossary');
-    groups[index<4?0:index<9?1:index<11?2:3].append(control);
+    if (label === 'Glossário' || label === 'Ícone do título') control.classList.add('format-glossary');
+    groups[index<5?0:index<10?1:index<12?2:3].append(control);
   });
   const stateLabel=el('div',toolbar,null,'format-state');
   stateLabel.setAttribute('role','status');
